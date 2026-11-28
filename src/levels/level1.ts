@@ -45,7 +45,6 @@ export const level1: LevelConfig = {
       period: 6.0,
       fireDuration: 4.5,
       phaseOffset: 2.5,
-      futureOnly: true,
     },
   ],
   tutorialSteps: [
@@ -70,15 +69,14 @@ export const level1: LevelConfig = {
       id: 'tut-4',
       trigger: 'CROSSED_PIT',
       message:
-        'Great! Drag violet FUTURE.exe (+2.0s) over the violet laser (keep the left laser in PRESENT).',
+        'These two lasers never turn off together in Present! Drag PAST (-2.0s) over the left laser OR FUTURE (+2.0s) over the right laser.',
       highlightWindow: 'future',
     },
     {
       id: 'tut-5',
       trigger: 'FUTURE_OVER_GATE',
       message:
-        'Synced! Watch the dashed laser warning — jump the gap as soon as both lasers turn off!',
-      highlightWindow: 'future',
+        'Lasers synced! Watch the dashed warning — jump the gap as soon as both beams turn off!',
     },
     {
       id: 'tut-6',

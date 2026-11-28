@@ -72,9 +72,12 @@ export function LaunchHub() {
 
   const handleOpenSingle = useCallback(
     (mode: TimelineMode) => {
-      const ok = launchWindow(mode, selectedLevelId, { activeModes: activeModesList });
+      const otherActiveModes = activeModesList.filter((m) => m !== mode);
+      const ok = launchWindow(mode, selectedLevelId, { activeModes: otherActiveModes });
       if (ok) {
         setBlockedModes((prev) => prev.filter((m) => m !== mode));
+      } else {
+        setBlockedModes((prev) => (prev.includes(mode) ? prev : [...prev, mode]));
       }
     },
     [selectedLevelId, activeModesList]
@@ -101,17 +104,38 @@ export function LaunchHub() {
   }, []);
 
   return (
-    <main className="relative flex min-h-screen flex-col items-center justify-between overflow-y-auto px-6 py-8 text-center">
+    <main className="relative flex h-screen flex-col items-center justify-between overflow-y-auto px-6 py-8 text-center">
       {/* Top tracked architectural caption */}
       <header className="font-mono text-[11px] uppercase tracking-[0.28em] text-ink-muted">
         ONE WORLD &nbsp;·&nbsp; THREE MOMENTS &nbsp;·&nbsp; OUT OF SYNC
       </header>
 
       {/* Center frosted showcase inspired by ui-design.mp4 */}
-      <section className="my-auto flex w-full max-w-4xl flex-col items-center py-6">
-        <div className="relative mb-8 flex h-56 w-full max-w-2xl items-center justify-center">
+      <section className="my-auto flex w-full max-w-5xl flex-col items-center py-6">
+        <div className="mb-8 flex w-full flex-col items-center justify-center gap-4 md:flex-row md:items-center md:gap-5">
+          {/* PAST preview card */}
+          <button
+            type="button"
+            onClick={() => handleOpenSingle('past')}
+            className="cf-glass cf-float order-2 hidden h-36 w-52 cursor-pointer flex-col justify-between rounded-2xl border-past/50 bg-[#f7ebd8]/85 p-3 text-left transition hover:scale-[1.02] md:order-1 md:flex"
+          >
+            <div className="flex items-center justify-between font-mono text-[10px]">
+              <span className="font-semibold tracking-[0.16em] text-past">PAST &nbsp;-2.0s</span>
+              <span className="text-ink-muted">-02.00</span>
+            </div>
+            <div className="rounded-lg border border-past/30 bg-white/65 px-2.5 py-2">
+              <div className="font-mono text-[10px] font-semibold text-past">SOLID BRIDGE</div>
+              <div className="mt-0.5 text-[10px] text-ink-muted">Cross before crumble catches up</div>
+            </div>
+            <div className="h-1 w-full rounded-full bg-past/30" />
+          </button>
+
           {/* Center PRESENT card */}
-          <div className="cf-glass-strong relative z-10 flex h-48 w-80 flex-col justify-between rounded-2xl border-present/40 bg-gradient-to-b from-white/85 to-[#dce7e7]/80 p-4">
+          <button
+            type="button"
+            onClick={() => handleOpenSingle('present')}
+            className="cf-glass-strong order-1 flex h-48 w-full max-w-sm cursor-pointer flex-col justify-between rounded-2xl border-present/40 bg-gradient-to-b from-white/85 to-[#dce7e7]/80 p-5 text-center transition hover:scale-[1.01] md:order-2"
+          >
             <div className="flex items-center justify-between">
               <div className="flex gap-1.5">
                 <span className="h-2 w-2 rounded-full bg-rose-400/70" />
@@ -123,42 +147,33 @@ export function LaunchHub() {
               </span>
               <span className="font-mono text-[10px] text-ink-muted">00.00</span>
             </div>
-            <div className="my-auto flex flex-col items-center gap-1">
+            <div className="my-auto flex flex-col items-center gap-1.5 px-2">
               <h1 className="font-mono text-2xl font-bold tracking-[0.24em] text-ink">
                 CHRONOFRAME
               </h1>
-              <p className="text-xs text-ink-muted">
+              <p className="text-xs leading-relaxed text-ink-muted">
                 Drag time windows across your desktop to stitch reality together.
               </p>
             </div>
             <div className="h-1.5 w-full rounded-full bg-present/25" />
-          </div>
+          </button>
 
-          {/* Floating PAST overlap preview */}
-          <div className="cf-glass cf-float absolute left-2 top-8 z-20 hidden h-36 w-52 flex-col justify-between rounded-2xl border-past/50 bg-[#f7ebd8]/85 p-3 sm:flex">
-            <div className="flex items-center justify-between font-mono text-[10px]">
-              <span className="font-semibold tracking-[0.16em] text-past">PAST &nbsp;-2.0s</span>
-              <span className="text-ink-muted">-02.00</span>
-            </div>
-            <div className="rounded-lg border border-past/30 bg-white/60 px-2.5 py-2 text-left">
-              <div className="font-mono text-[10px] font-semibold text-past">SOLID BRIDGE</div>
-              <div className="mt-0.5 text-[10px] text-ink-muted">Cross before crumble catches up</div>
-            </div>
-            <div className="h-1 w-full rounded-full bg-past/30" />
-          </div>
-
-          {/* Floating FUTURE overlap preview */}
-          <div className="cf-glass cf-float absolute right-2 top-8 z-20 hidden h-36 w-52 flex-col justify-between rounded-2xl border-future/50 bg-[#ede8f7]/85 p-3 sm:flex">
+          {/* FUTURE preview card */}
+          <button
+            type="button"
+            onClick={() => handleOpenSingle('future')}
+            className="cf-glass cf-float order-3 hidden h-36 w-52 cursor-pointer flex-col justify-between rounded-2xl border-future/50 bg-[#ede8f7]/85 p-3 text-left transition hover:scale-[1.02] md:flex"
+          >
             <div className="flex items-center justify-between font-mono text-[10px]">
               <span className="font-semibold tracking-[0.16em] text-future">FUTURE &nbsp;+2.0s</span>
               <span className="text-ink-muted">+02.00</span>
             </div>
-            <div className="rounded-lg border border-future/30 bg-white/60 px-2.5 py-2 text-left">
-              <div className="font-mono text-[10px] font-semibold text-future">OPEN GATE</div>
-              <div className="mt-0.5 text-[10px] text-ink-muted">Harvest +2.0s ahead of charge</div>
+            <div className="rounded-lg border border-future/30 bg-white/65 px-2.5 py-2">
+              <div className="font-mono text-[10px] font-semibold text-future">PHASE SHIFT</div>
+              <div className="mt-0.5 text-[10px] text-ink-muted">Align timelines +2.0s ahead</div>
             </div>
             <div className="h-1 w-full rounded-full bg-future/30" />
-          </div>
+          </button>
         </div>
 
         {/* Level selector */}
@@ -170,7 +185,7 @@ export function LaunchHub() {
                 key={lvl.id}
                 type="button"
                 onClick={() => handleSelectLevel(lvl.id)}
-                className={`rounded-full px-4 py-1.5 font-mono text-[11px] uppercase tracking-[0.16em] transition ${
+                className={`cursor-pointer rounded-full px-4 py-1.5 font-mono text-[11px] uppercase tracking-[0.16em] transition ${
                   active
                     ? 'border border-present bg-white font-semibold text-present shadow-sm'
                     : 'border border-line bg-white/60 text-ink-muted hover:bg-white hover:text-ink'
@@ -187,14 +202,14 @@ export function LaunchHub() {
           <button
             type="button"
             onClick={handleLaunchAll}
-            className="rounded-full bg-ink px-7 py-3 font-mono text-xs font-semibold uppercase tracking-[0.2em] text-white shadow-lg transition hover:bg-slate-800 active:scale-[0.99]"
+            className="cursor-pointer rounded-full bg-ink px-7 py-3 font-mono text-xs font-semibold uppercase tracking-[0.2em] text-white shadow-lg transition hover:bg-slate-800 active:scale-[0.99]"
           >
             Launch All 3 Windows
           </button>
           <button
             type="button"
             onClick={() => setIntroOpen(true)}
-            className="cf-glass rounded-full px-5 py-3 font-mono text-xs font-medium uppercase tracking-[0.16em] text-ink transition hover:bg-white"
+            className="cf-glass cursor-pointer rounded-full px-5 py-3 font-mono text-xs font-medium uppercase tracking-[0.16em] text-ink transition hover:bg-white"
           >
             Replay Story
           </button>
