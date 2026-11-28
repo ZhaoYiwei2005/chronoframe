@@ -18,16 +18,30 @@ export interface Rect {
   h: number;
 }
 
-export interface WorldEvent {
-  type: 'BRIDGE_TOUCHED' | 'LEVER_PULLED';
-  entityId: string;
-  at: number; // World clock timestamp (seconds) when triggered in PRESENT
-}
+export type WorldEvent =
+  | {
+      type: 'BRIDGE_TOUCHED' | 'LEVER_PULLED';
+      entityId: string;
+      at: number; // World clock timestamp (seconds) when triggered in PRESENT
+    }
+  | {
+      type: 'PAIR_OBSERVED';
+      entityId: string;
+      cycleIndex: number;
+      outcome: 'a' | 'b';
+      at: number; // World clock timestamp (seconds) when FUTURE observed the pair
+    };
 
 export type TutorialTrigger =
   | 'START'
   | 'BRIDGE_CRUMBLED'
   | 'PAST_OVER_PIT'
+  | 'PAST_OVER_DOCK'
+  | 'ON_MOVING_PLATFORM'
+  | 'FUTURE_OBSERVED_Z1'
+  | 'FUTURE_COOLDOWN_Z1'
+  | 'REACHED_MID_PAD'
+  | 'FUTURE_OBSERVED_Z2'
   | 'CROSSED_PIT'
   | 'LEVER_PULLED'
   | 'FUTURE_OVER_GATE'
@@ -40,6 +54,62 @@ export interface TutorialStep {
   highlightWindow?: TimelineMode;
 }
 
+export interface TimelineWindowConfig {
+  offsetSec?: number;
+  width?: number;
+  height?: number;
+  /** False if this window is offline for the level (e.g. PAST in Level 3). Defaults to true. */
+  enabled?: boolean;
+  /** Cooldown duration (seconds) after an observation blackout (FUTURE in Level 3). */
+  cooldownSec?: number;
+  /** How long (seconds) FUTURE stays open after observing a pair before going dark. */
+  postObserveSec?: number;
+}
+
+export interface QuantumZoneConfig {
+  id: string;
+  kind: 'skimmer' | 'strike';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  period: number;
+  firstAt: number;
+  /** Skimmer fields */
+  launchX?: number;
+  endX?: number;
+  speed?: number;
+  missileWidth?: number;
+  missileHeight?: number;
+  lowY?: number;
+  highY?: number;
+  /** Strike fields */
+  spotA?: { x: number; w: number };
+  spotB?: { x: number; w: number };
+  dropDuration?: number;
+  blastDuration?: number;
+  topY?: number;
+  floorY?: number;
+}
+
+export interface MovingPlatformConfig {
+  id: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  w: number;
+  h: number;
+  /** Oscillation period in seconds when mode is 'loop' (default). */
+  period?: number;
+  /** 'loop' (smooth back-and-forth) or 'oneway' (departs at departAt and stays at x2,y2). */
+  mode?: 'loop' | 'oneway';
+  /** World/local timeline timestamp (seconds) when a 'oneway' platform leaves (x1,y1). */
+  departAt?: number;
+  /** Travel speed in px/s for 'oneway' platforms (falls back to period if omitted). */
+  speed?: number;
+}
+
 export interface LevelConfig {
   id: string;
   name: string;
@@ -48,6 +118,7 @@ export interface LevelConfig {
   worldHeight: number;
   spawn: { x: number; y: number };
   portal: Rect;
+  windows?: Partial<Record<TimelineMode, TimelineWindowConfig>>;
   platforms: Array<Rect & { id: string }>;
   spikes: Array<Rect & { id: string }>;
   brittleBridges: Array<Rect & { id: string; crumbleDelay: number }>;
@@ -62,15 +133,21 @@ export interface LevelConfig {
     fireDuration: number;
     phaseOffset: number;
   }>;
-  movingPlatforms?: Array<{
-    id: string;
-    x1: number;
-    y1: number;
-    x2: number;
-    y2: number;
-    w: number;
-    h: number;
-    period: number;
-  }>;
+  movingPlatforms?: MovingPlatformConfig[];
+  quantumZones?: QuantumZoneConfig[];
   tutorialSteps?: TutorialStep[];
+}
+
+export function getTimelineOffset(
+  level: Pick<LevelConfig, 'windows'> | null | undefined,
+  mode: TimelineMode
+): number {
+  return level?.windows?.[mode]?.offsetSec ?? TIMELINE_OFFSET_SEC[mode];
+}
+
+export function isWindowEnabled(
+  level: Pick<LevelConfig, 'windows'> | null | undefined,
+  mode: TimelineMode
+): boolean {
+  return level?.windows?.[mode]?.enabled !== false;
 }

@@ -2,7 +2,7 @@ export { getSyncTimestamp } from './clock';
 export { SyncChannel } from './channel';
 export {
   buildWindowUrl, launchWindow, launchAllWindows, getMyWindowBounds,
-  setViewportCalibration, getViewportCalibration,
+  setViewportCalibration, getViewportCalibration, resizeWindowToLevel,
 } from './windowManager';
 export type { LaunchResult, LaunchOptions, ViewportCalibration } from './windowManager';
 export { getOverlapRect, isPointInWindow, resolveTimelineAt } from './overlap';

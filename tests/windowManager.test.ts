@@ -148,6 +148,25 @@ describe('window launching', { concurrency: false }, () => {
     assert.ok(geometry(calls[2]).left > geometry(calls[0]).left);
   });
 
+  test('applies per-level window dimensions for level-2 (compact 260x260 PAST)', () => {
+    assert.deepEqual(launchAllWindows('level-2'), { opened: modes, blocked: [] });
+    assert.deepEqual(calls.map((call) => {
+      assertContained(call);
+      const { width, height } = geometry(call);
+      return [width, height];
+    }), [[720, 480], [260, 260], [340, 380]]);
+  });
+
+  test('skips disabled PAST and uses 260x260 FUTURE for level-3', () => {
+    assert.deepEqual(launchAllWindows('level-3'), { opened: ['present', 'future'], blocked: [] });
+    assert.deepEqual(calls.map((call) => call.name), ['chronoframe-present', 'chronoframe-future']);
+    assert.deepEqual(calls.map((call) => {
+      assertContained(call);
+      const { width, height } = geometry(call);
+      return [width, height];
+    }), [[720, 480], [260, 260]]);
+  });
+
   test('reports partial blocking and still attempts all three windows', () => {
     blocked.add('past');
     blocked.add('future');
