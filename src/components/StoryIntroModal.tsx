@@ -31,7 +31,7 @@ const STORY_BEATS: readonly StoryBeat[] = [
   },
   {
     timeRange: '00:06 — 00:13',
-    eyebrow: 'ERR_CLOCK_SKEW // ±2.00s',
+    eyebrow: 'ERR_CLOCK_SKEW // -2.00s / +4.00s',
     title: 'THREE FRACTURED MOMENTS.',
     caption: 'A Clock-Skew Bug fractured time into three out-of-sync windows. Echo is trapped in the Present.',
     visual: 'fracture',
@@ -41,7 +41,7 @@ const STORY_BEATS: readonly StoryBeat[] = [
     timeRange: '00:13 — 00:21',
     eyebrow: 'OPERATOR INTERVENTION',
     title: 'DRAG WINDOWS. STITCH REALITY.',
-    caption: 'Echo cannot fix time from inside. Drag PAST (-2.0s) and FUTURE (+2.0s) across your desktop to overlap timelines.',
+    caption: 'Echo cannot fix time from inside. Drag PAST (-2.0s) and FUTURE (+4.0s) across your desktop to overlap timelines.',
     visual: 'overlap',
     durationMs: 7000,
   },
@@ -177,7 +177,7 @@ export function StoryIntroModal({ open, onClose }: StoryIntroModalProps) {
                     <div className="h-2 w-full rounded bg-present/40" />
                   </div>
                   <div className="cf-float flex h-28 w-36 flex-col justify-between rounded-xl border border-future/50 bg-future-soft p-3">
-                    <span className="font-mono text-[10px] font-semibold tracking-widest text-future">FUTURE +2.0s</span>
+                    <span className="font-mono text-[10px] font-semibold tracking-widest text-future">FUTURE +4.0s</span>
                     <div className="h-2 w-full rounded bg-future/40" />
                   </div>
                 </div>

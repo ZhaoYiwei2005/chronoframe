@@ -25,7 +25,7 @@ const HIGHLIGHT_STYLES: Record<TimelineMode, { border: string; badge: string; la
   future: {
     border: 'border-future/60',
     badge: 'bg-future text-white',
-    label: 'DRAG FUTURE +2.0s',
+    label: 'DRAG FUTURE +4.0s',
   },
 };
 

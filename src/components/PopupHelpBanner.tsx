@@ -14,7 +14,7 @@ export interface PopupHelpBannerProps {
 const MODE_LABELS: Record<TimelineMode, string> = {
   past: 'PAST.exe (-2.0s)',
   present: 'PRESENT.exe (0.0s)',
-  future: 'FUTURE.exe (+2.0s)',
+  future: 'FUTURE.exe (+4.0s)',
 };
 
 export function PopupHelpBanner({ blockedModes, onRetryAll, onOpenMode }: PopupHelpBannerProps) {
