@@ -73,6 +73,46 @@ useEffect(() => {
 
 ## P2：固定物理步、输入与快照
 
+### 已提供的 GameViewport 循环适配器
+
+`startViewportLoop` 已实现于 P1 目录，并由 `src/sync/index.ts` 导出。以下为 P1 提供的确定接入约定，尚未由 P2/P4 联调确认；不代表 GameViewport 已接入。
+
+| 职责 | 执行方 | 规则 |
+| --- | --- | --- |
+| 窗口位置、输入转发、心跳 | startSync | 独立生命周期，不推进游戏时间 |
+| 物理 | PRESENT 的 viewport loop | 固定 1/60 秒，每物理步仅读一次 getInput |
+| 快照发布 | PRESENT 的 viewport loop | 本帧子步完成后发布当前引擎状态 |
+| 渲染 | 每个 viewport loop | 每个可见 rAF 绘制一次；lens 只读最新快照 |
+| 清理 | P4 effect cleanup | 先 loop.dispose，再 sync.dispose |
+
+```ts
+import { startSync, startViewportLoop } from '../sync';
+
+// 放在同一个 useEffect 中；state / level 由 P2 管理，以下变量不是新增引擎 API。
+let latestRemote: WorldSnapshot | null = null;
+const sync = startSync(mode, {
+  onSnapshot: snapshot => { latestRemote = snapshot; },
+  onLoadLevel: id => { if (mode === 'present') loadLevel(id); },
+  onResetLevel: () => { if (mode === 'present') resetLevel(); },
+});
+const loop = startViewportLoop({
+  mode, sync,
+  getSnapshot: () => mode === 'present' ? state : latestRemote,
+  step: (input, windows, dt) => {
+    state = stepPhysics(state, level, input, windows, dt);
+  },
+  render: (snapshot, bounds) => renderFrame(ctx, mode, level, snapshot, bounds),
+  isPaused: () => paused,
+});
+return () => { loop.dispose(); sync.dispose(); };
+```
+
+使用该适配器后，不要另建第二个物理循环，也不要在外部重复 publishSnapshot。P2 仍负责 jump/restart 的上升沿判断、事件记录和 worldAnchor 策略。窗口变化不直接推进 worldTime。
+
+无首个快照时等待；隐藏时停止物理与渲染，恢复时清空累计时差。长帧追赶上限为 5 个固定步，超过部分丢弃。暂停时保留渲染，停止物理，runtime 继续心跳及缓存快照重播。dispose 不销毁 sync，便于 P4 明确管理两个资源。渲染/物理回调异常时停止循环并抛出异常。
+
+逐个打开的接口已经存在：`launchWindow(mode, levelId, options?) -> boolean`，两参数调用完全支持。按钮必须同步调用；`false` 表示被拦截。补开时建议传入 activeModes，避免其他上下文中的窗口被误导航。
+
 只有 PRESENT 推进游戏世界。每个物理步读取一次输入，完成物理后发布快照：
 
 ```ts
