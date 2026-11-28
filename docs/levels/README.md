@@ -6,7 +6,7 @@ Working notes for CHRONOFRAME levels, one file per level. Ideation, not final sp
 |---|---|---|---|
 | [01](level1.md) | Broken Bridge | PAST restores a crumbled bridge; twin lasers synced by a time shift | Playable on `main` |
 | [02](level2.md) | Missed Ride | A platform leaves at spawn; board it via PAST | Idea, needs engine work |
-| [03](level3.md) | Quantum Strike | Trip a sensor, preview a random missile sequence in FUTURE, cross from memory | Idea, needs engine/UI work |
+| [03](level3.md) | Quantum Strike | Superposed missile pairs; FUTURE observes (collapses) the next pair; cross from memory | Idea, needs engine/UI work |
 | [04](level4.md) | Timeline Sandwich | ⏸ Parked: redundant with Level 1's laser sync | Slot open |
 
 ---
@@ -45,7 +45,7 @@ Summary:
 |---|---|---|---|
 | 01 | −2.0s, 340×340 | +4.0s, 340×380 | none |
 | 02 | −3.0s, 260×260 | +2.0s (optional) | none |
-| 03 | not available | +5.0s, 400×300 | FUTURE until the missiles start (7s after the sensor), then dark |
+| 03 | not available | +2.5s, 260×260 | FUTURE disappears after observing one pair, 4s cooldown |
 | 04 | parked | parked | – |
 
 Concept demo videos for Levels 2–4 (Level 4 parked) are in [media/](media/). They're scripted mockups, not engine footage.

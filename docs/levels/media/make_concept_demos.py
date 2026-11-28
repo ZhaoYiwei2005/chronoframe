@@ -298,116 +298,138 @@ def frame2(canvas, t):
         cursor(Pen(canvas), *path(t, CUR2))
 
 
-# ================= LEVEL 3: QUANTUM STRIKE (sensor -> forecast -> memory run) =================
-K3F = 5.0
-T0 = 0.78                 # Echo trips the sensor (right edge reaches x=150)
-S0 = T0 + 7.0             # missiles start, left gate opens, FUTURE goes dark
-EXIT_CLOSE = T0 + 13.0    # exit gate closes
-REAL = {'t': 0.0}         # real time, for causality + time-locked gates
-SKIMMERS = [('low', S0 + 0.5), ('high', S0 + 3.4)]
-STRIKES = [(420, S0 + 1.5), (470, S0 + 2.0), (510, S0 + 2.5), (440, S0 + 3.0)]
-GREEN = (34, 197, 94)
+# ================= LEVEL 3: QUANTUM STRIKE (superposed pairs, observe with FUTURE) =================
+K3F = 2.5
+BLUE = (59, 130, 246)
+CTX = {'mode': 'present'}
+Z1_PERIOD, Z1_FIRST = 2.6, 0.6          # zone 1: low/high skimmer pairs
+Z2_PERIOD, Z2_REF = 2.6, 11.6           # zone 2: strike pairs on spot A / spot B
+SPOTS = {'A': (470, 80), 'B': (550, 80)}
+BLAST = 1.6
+OBSERVED = {('z1', 5.8): 'low', ('z2', 11.6): 'A'}   # which version FUTURE collapsed to (random in-game)
+FUT3 = [(0, 760, 330), (0.2, 760, 330), (1.2, 260, 190), (8.2, 260, 190), (9.0, 565, 190)]
+CUR3 = [(0, 700, 530), (0.2, 890, 318), (1.2, 390, 178), (2.0, 800, 525),
+        (7.6, 800, 525), (8.2, 390, 178), (9.0, 695, 178), (9.8, 800, 525)]
 
 
-def skimmer_x(tl, launch):
-    return 585 - 320 * (tl - launch)
+def z1_launches():
+    return [round(Z1_FIRST + Z1_PERIOD * k, 3) for k in range(-2, 8)]
 
 
-def gate(pen, x, closed):
-    h = 80 if closed else 14
-    pen.rect(x, 220, 16, h, fill=(71, 85, 105), r=2)
-    if closed:
-        for yy in range(228, 300, 12):
-            pen.line([(x + 2, yy), (x + 14, yy + 6)], (148, 163, 184), 2)
-    pen.rect(x + 3, 206, 10, 8, fill=(250, 204, 21), r=1)              # padlock = time-locked
-    pen.d.arc([pen.p(x + 4.5, 200), pen.p(x + 11.5, 210)], 180, 360, fill=(250, 204, 21), width=int(2 * S))
+def z2_strikes():
+    return [round(Z2_REF + Z2_PERIOD * k, 3) for k in range(-6, 3)]
+
+
+def skim(pen, x, y, col, a):
+    pen.line([(x + 26, y + 6), (x + 70, y + 6)], col + (a // 3,), 3)
+    pen.rect(x, y, 26, 12, fill=col + (a,), r=6)
+    pen.ellipse(x + 4, y + 6, 2.5, 2.5, fill=(255, 255, 255, a))
+
+
+def strike_col(pen, sx, w, tl, S, col, k):
+    if tl < S:
+        p = (S - tl) / 0.25
+        y = 300 - 200 * p
+        pen.rect(sx + w / 2 - 4, y - 18, 8, 18, fill=col + (int(230 * k),), r=4)
+        return
+    q = (tl - S) / BLAST
+    base = 95 if col == BLUE else 150
+    pen.rect(sx + 2, 160, w - 4, 140, fill=col + (int(base * k * (1 - 0.45 * q)),), r=6)
+    pen.rect(sx, 294, w, 6, fill=col + (int(220 * k),))
 
 
 def world3(pen, pal, tl):
-    rt = REAL['t']
-    tripped = rt >= T0
+    fut = CTX['mode'] == 'future'
     ground(pen, pal, 0, 720)
     portal(pen, pal)
-    # sensor (state follows real time: it's the cause)
-    col = DANGER if tripped else GREEN
-    pen.rect(142, 52, 16, 10, fill=(71, 85, 105), r=2)
-    for y in range(64, 300, 12):
-        pen.line([(150, y), (150, min(300, y + 6))], col + (220,), 2)
-    if tripped and rt < T0 + 1.6:
-        pen.text(150, 40, 'DETECTED', font(10, bold=True), DANGER, 'mm')
-    # time-locked gates: windows don't shift them
-    gate(pen, 190, not (rt >= S0))
-    gate(pen, 590, not (T0 <= rt < EXIT_CLOSE))
-    if not tripped:
-        return                      # causality: no sequence until the sensor is tripped
-    for kind, launch in SKIMMERS:
-        if launch <= tl < launch + 1.2:
-            x = skimmer_x(tl, launch)
-            y = 282 if kind == 'low' else 222
-            pen.line([(x + 26, y + 6), (x + 70, y + 6)], DANGER + (80,), 3)
-            pen.rect(x, y, 26, 12, fill=DANGER, r=6)
-            pen.ellipse(x + 4, y + 6, 2.5, 2.5, fill=(255, 255, 255))
-    for x, T in STRIKES:
-        if T - 0.25 <= tl < T:
-            p = (T - tl) / 0.25
-            y = 300 - 260 * p
-            pen.line([(x, y - 40), (x, y)], DANGER + (90,), 3)
-            pen.rect(x - 4, y - 18, 8, 18, fill=DANGER, r=4)
-        elif T <= tl < T + 0.35:
-            p = (tl - T) / 0.35
-            r = 14 + 26 * math.sqrt(p)
-            pen.ellipse(x, 292, r, r * 0.9, fill=DANGER + (int(200 * (1 - p)) + 40,))
-            pen.ellipse(x, 292, r + 6, r * 0.9 + 6, outline=DANGER + (160,), width=2)
-        elif T + 0.35 <= tl < T + 1.6:
-            p = (tl - T - 0.35) / 1.25
-            pen.ellipse(x, 302, 34, 6, fill=INK + (int(110 * (1 - p)),))
+    pen.text(270, 70, 'ZONE 1', font(10, bold=True), MUTED, 'mm')
+    pen.text(550, 70, 'ZONE 2', font(10, bold=True), MUTED, 'mm')
+    pen.rect(392, 196, 22, 14, fill=(71, 85, 105), r=3)                      # pair launcher
+    for name, (sx, w) in SPOTS.items():
+        for xx in range(sx, sx + w, 10):
+            pen.line([(xx, 304), (xx + 5, 304)], MUTED + (160,), 2)
+        pen.text(sx + w / 2, 320, name, font(11, bold=True), MUTED, 'mm')
+    for L in z1_launches():
+        if L <= tl < L + 0.81:
+            x = 374 - 320 * (tl - L)
+            real = OBSERVED.get(('z1', L)) if fut else None
+            for ver, y in (('low', 282), ('high', 222)):
+                if real is None:
+                    col, a = BLUE, 125                       # superposed: both shown, both deadly
+                elif ver == real:
+                    col, a = DANGER, 255                     # collapsed: real
+                else:
+                    col, a = BLUE, int(125 * max(0, 1 - (tl - L) / 0.3))   # collapsed: gone
+                    if a <= 0:
+                        continue
+                skim(pen, x, y, col, a)
+    for S in z2_strikes():
+        if S - 0.25 <= tl < S + BLAST:
+            real = OBSERVED.get(('z2', S)) if fut else None
+            for name, (sx, w) in SPOTS.items():
+                if real is None:
+                    col, k = BLUE, 1.0
+                elif name == real:
+                    col, k = DANGER, 1.0
+                else:
+                    col, k = BLUE, max(0, 1 - (tl - (S - 0.25)) / 0.3)
+                    if k <= 0:
+                        continue
+                strike_col(pen, sx, w, tl, S, col, k)
 
 
 def echo3(t):
     y = 260
-    if t < 0.3:
+    if t < 5.5:
         x = 55
-    elif t < S0:
-        x = min(160, 55 + 145 * (t - 0.3))
-    elif t < S0 + 3.5:
-        x = min(350, 160 + 145 * (t - S0))
-        if S0 + 1.0 <= t < S0 + 1.56:
-            y = 260 - 4 * 53 * ((t - S0 - 1.0) / 0.56) * (1 - (t - S0 - 1.0) / 0.56)
+    elif t < 10.6:
+        x = min(410, 114 + 145 * (t - 5.5)) if t >= 5.5 else 55
+        x = max(55, x)
+        if 6.0 <= t < 6.56:
+            p = (t - 6.0) / 0.56
+            y = 260 - 4 * 53 * p * (1 - p)
+    elif t < 13.2:
+        x = min(560, 410 + 145 * (t - 10.6))
     else:
-        x = min(655, 350 + 145 * (t - S0 - 3.5))
-    a = 255 if t < S0 + 5.7 else int(255 * max(0, 1 - (t - S0 - 5.7) / 0.3))
+        x = min(655, 560 + 145 * (t - 13.2))
+    a = 255 if t < 13.9 else int(255 * max(0, 1 - (t - 13.9) / 0.3))
     return x, y, a
 
 
-FUT3 = [(0, 560, 300), (1.2, 560, 300), (2.5, 330, 160)]
-CUR3 = [(0, 700, 530), (1.2, 760, 288), (2.5, 530, 148), (3.3, 800, 525)]
-CAP3 = [(0, 'A sensor guards the start. Tripping it arms a random missile sequence.'),
-        (T0, 'Detected! Drag FUTURE (+5s) over the field to preview what’s coming.'),
-        (2.6, 'Memorise it: low missile, barrage, high missile. Random every retry.'),
-        (S0, 'Signal lost. The gate opens: cross from memory.'),
-        (S0 + 1.45, 'Jumped the low one. Wait out the barrage…'),
-        (S0 + 3.5, '…stay grounded under the high one, and go!')]
+CAP3 = [(0, 'Quantum missiles fire in pairs. Unobserved, BOTH versions are deadly.'),
+        (1.2, 'Watch with FUTURE (+2.5s): the next pair in its frame collapses.'),
+        (3.3, 'Observed: the LOW one is real, the high one is gone.'),
+        (4.2, 'FUTURE disappears (4s cooldown). In PRESENT the pair still looks blue…'),
+        (5.5, '…but you know: jump the low one, ignore the high one.'),
+        (7.6, 'Zone 2: strike pairs hit spot A or spot B.'),
+        (9.1, 'Observed: spot A is real, B is gone.'),
+        (10.6, 'Step into B and wait out the strike. It still looks blue. Go!')]
 
 
 def frame3(canvas, t):
-    REAL['t'] = t
     title(canvas, 'LEVEL 03 · QUANTUM STRIKE')
+    CTX['mode'] = 'present'
     window(canvas, 'present', (PX, PY, PW, PH), world3, t, '0.0s')
-    fx, fy = path(t, FUT3)
-    if t < T0:
-        extra, dark, lt = '+5.0s', None, t + K3F
-    elif t < S0:
-        extra, dark, lt = f'+5.0s · {S0 - t:.1f}s', None, t + K3F
+    if t < 4.2 or 8.2 <= t < 10.0:
+        CTX['mode'] = 'future'
+        observed = 3.3 <= t < 4.2 or 9.1 <= t < 10.0
+        window(canvas, 'future', (*path(t, FUT3), 260, 260), world3, t + K3F,
+               '+2.5s · observed' if observed else '+2.5s')
     else:
-        extra, dark, lt = 'signal lost', ('SIGNAL LOST', None), t      # dark = no effect
-    if t < S0 + 0.7:                                                    # then the window disappears
-        window(canvas, 'future', (fx, fy, 400, 300), world3, lt, extra, dark)
+        left = (8.2 - t) if t < 8.2 else (14.0 - t)
+        pen = Pen(canvas)
+        label = f'FUTURE.exe recharging {max(0, left):.1f}s'
+        f = font(11, mono=True)
+        tw = pen.d.textlength(label, font=f) / S
+        pen.rect(940 - tw - 20, 18, tw + 20, 24, fill=(255, 255, 255, 220),
+                 outline=PAL['future']['accent'], width=1, r=12)
+        pen.text(930, 30, label, f, PAL['future']['accent'], 'rm')
     x, y, a = echo3(t)
     if a > 0:
         draw_echo(Pen(canvas, PX, PY), x, y, a)
     caption(canvas, captions_at(t, CAP3))
-    synced(canvas, 'LEVEL 03 SYNCED', (t - (S0 + 5.75)) / 0.3)
-    if t < 3.4:
+    synced(canvas, 'LEVEL 03 SYNCED', (t - 14.0) / 0.3)
+    if t < 2.0 or 7.6 <= t < 9.8:
         cursor(Pen(canvas), *path(t, CUR3))
 
 
