@@ -1,7 +1,9 @@
 # Level 03: Quantum Strike (working title)
 
-**Teaches:** FUTURE = prediction. Watch the future, remember it, then live through it.
-**Status:** Idea (redesigned). Needs engine + UI work.
+**Teaches:** FUTURE = observation. Looking at the future *fixes* it, and you have to remember what you saw.
+**Status:** Idea (quantum redesign; replaces the sensor + gates version). Needs engine + UI work.
+
+**Concept demo:** [media/level3_concept.mp4](media/level3_concept.mp4) (GIF: [media/level3_concept.gif](media/level3_concept.gif))
 
 ## Settings
 
@@ -9,90 +11,88 @@
 |---|---|---|---|---|---|
 | PRESENT | 0.0s | infinite | – | 720×480 | always |
 | PAST | – | **not available** in this level | – | – | no |
-| FUTURE | **+5.0s** | from level start **until the missiles start** (7s after the trip), then goes dark | none: one forecast per attempt, reset on death | **400×300** (covers the field) | yes |
+| FUTURE | **+2.5s** | until it has **observed one pair** (~0.9s after the pair appears in its frame), then disappears | **4.0s** | **260×260** (covers one zone at a time) | yes, once per zone |
 
-**Key timings** (T0 = moment Echo trips the sensor)
+**Key timings**
 
-| Time | What happens |
-|---|---|
-| T0 | Sensor tripped. Random sequence armed (new seed every attempt) |
-| T0 → T0+2 | Time to drag FUTURE over the field. FUTURE shows T0+5 → T0+7: calm |
-| T0+2 → T0+7 | FUTURE shows the **whole sequence** (T0+7 → T0+12) |
-| **T0+7** | Missiles start. **Left gate opens.** FUTURE goes dark ("signal lost") |
-| T0+7 → T0+12 | The sequence: 3–4 missiles over 5s |
-| **T0+13** | **Exit gate closes** (1s after the last missile) |
-
-- Why +5s and a 7s delay: FUTURE shows k seconds ahead, so to see a 5s sequence in full you need
-  k ≥ 5. The extra 2s before the first missile is drag time. Delay = k + 2.
-- Field: ~380px between the gates. Running straight across takes ~2.6s, so the remaining ~3.4s is
-  waiting and dodging.
-- Death resets the clock (PR #19): the sensor re-arms, FUTURE comes back, and **a new random sequence**
-  is drawn.
-
-**Concept demo:** [media/level3_concept.mp4](media/level3_concept.mp4) (GIF: [media/level3_concept.gif](media/level3_concept.gif))
-
-## Concept (P3)
-
-1. **Sensor.** A detection beam near spawn. It's harmless, but tripping it arms a missile sequence.
-   The player chooses *when* to trip it, so they can line up FUTURE first.
-2. **Forecast.** Drag FUTURE over the field in the middle and watch the sequence that's about to happen.
-   **The order, timing and positions are randomised on every retry**, so it can't be learned by heart;
-   it has to be read each time.
-3. **Signal lost.** When the missiles start, FUTURE goes dark and the left gate opens.
-4. **Cross from memory.** The exit gate in front of the portal closes 1s after the last missile, so
-   the player has to cross *during* the sequence.
-
-## Missile types
-
-Each type asks for a different response. A sequence draws 3–4 of them in random order.
-
-| Type | Path | How to survive |
+| | Zone 1: height pairs | Zone 2: spot pairs |
 |---|---|---|
-| **Low skimmer** | Flies right → left at ankle height (y ≈ 286), 320 px/s | **Jump** as it reaches you (airtime 0.56s) |
-| **High skimmer** | Flies right → left at y ≈ 230, which only hits a *jumping* Echo | **Stay on the ground** |
-| **Strike** | Drops on a spot (40px blast) | **Be somewhere else**: pass early or wait |
-| **Barrage** | 3–4 strikes in a row covering ~120px for ~1.5s | **Stay put** until it ends |
+| A pair every | 2.6s | 2.6s (out of step with zone 1) |
+| Pair danger lasts | ~0.8s (skimmers cross 260px at 320 px/s) | 1.6s (strike column) |
+| Zone size | 260px (~1.8s for Echo to cross) | two spots, 80px each |
+| Why you can't sneak through | A new pair every 2.6s, and Echo is in the zone ~1.8s while pairs fly toward it at 320 px/s, so **Echo always meets at least one pair** | Gap between strikes is 1.0s; crossing both spots takes ~1.1s, so **Echo must be inside a spot during a strike** |
 
-### Generator rules (randomised per attempt)
+- FUTURE +2.5s: the collapse is seen 2.5s before the pair reaches PRESENT, which is enough to get in position.
+- Cooldown 4.0s is longer than the 2.6s period, so you **can't observe two pairs in a row**. You get one
+  safe crossing window per observation and have to use it.
+- FUTURE is small (260px): one zone at a time, so it has to be moved to zone 2 after its cooldown.
 
-- 3–4 missiles inside the 5s window, at most one barrage.
-- At least 0.9s between missiles that cross Echo's path (a jump plus landing takes ~0.6s).
-- Strikes land between the gates, never on the gate tiles.
-- **Every sequence must be solvable.** A small checker simulates "run / wait / jump" choices and rerolls
-  if no plan reaches the exit gate before it closes. The checker can live in `src/levels/`.
-- Seeded at the trip, and the seed is stored with the trip event, so all three windows show the
-  identical sequence (FUTURE's preview matches what really happens).
+## The quantum rules
 
-## How it looks (one random draw, as in the demo)
+1. **Missiles come in superposed pairs.** Each pair is *one* missile with two possible versions, drawn
+   **blue and see-through**.
+2. **Unobserved = both versions are deadly.** A low/high pair can't be dodged (you can't jump *and* stay
+   grounded), and a spot pair covers both spots. Unobserved pairs act as **walls**.
+3. **Observing collapses the pair.** The next pair to pass **inside the FUTURE frame** collapses:
+   **exactly one version becomes real (red)**, the other **vanishes**. Random every time.
+4. **FUTURE then disappears** (4s cooldown).
+5. **PRESENT still shows the pair as blue and superposed.** It *has* collapsed, so only the real version
+   hurts, but nothing on screen tells you which. **You have to remember.**
+6. Pairs outside the frame are not observed and stay deadly in both versions.
 
-1. Trip the sensor, then drag FUTURE over the field. Echo waits behind the closed left gate,
-   *outside* the forecast.
-2. Forecast: low skimmer → barrage on the right side → high skimmer.
-3. Signal lost, gate opens. Run; **jump** the low skimmer; **stop** before the barrage and wait it out;
-   stay **grounded** while the high skimmer passes overhead; run for the exit.
+So each observation opens **one crossing window**: the observed pair is the only one you can get past.
 
-## Rules that keep it fair
+## Layout and flow (as in the demo)
 
-- **Gates are time-locked** (lock icon): windows don't shift them. Otherwise FUTURE over the left gate
-  would open it 5s early and let the player cross before any missiles. *(New rule, engine work.)*
-- **Echo stays out of the forecast area during the preview.** A window makes its area real at the
-  shifted time, so missiles inside FUTURE would hit Echo 5s early. The closed left gate handles this.
-- **Causality.** Before the trip, FUTURE shows a calm field: the cause hasn't happened yet.
+```
+spawn     ZONE 1 (low/high pairs ←)   launcher  pad   ZONE 2 [ A | B ]   portal
+[ 0–140 ][        140–400          ]    ▣    [400–470][470–550|550–630][ 650 ]
+```
+
+1. Pairs fire on a loop from the start. In PRESENT they're blue: both versions deadly.
+2. Drag FUTURE over zone 1. The next pair collapses: e.g. **low is real**, high gone. FUTURE disappears.
+3. When that pair comes round in PRESENT (still blue), run in, **jump the low one**, and pass straight
+   through the "ghost" of the high one. Reach the pad before the next (unobserved) pair.
+4. FUTURE is back after 4s. Drag it over zone 2. The next strike collapses: e.g. **A is real**, B gone.
+5. When that strike comes: **step into B and wait** out the strike (it still looks blue over B), then go
+   to the portal before the next unobserved strike.
+
+Both outcomes are solvable in zone 2: if A is real, get into B before the strike and wait. If B is real,
+wait in A, then cross B right after.
+
+## Visual language
+
+| State | Look |
+|---|---|
+| Superposed (unobserved, or seen in PRESENT) | Both versions **blue, ~50% transparent** |
+| Collapsed: real (only inside FUTURE) | **Red**, solid |
+| Collapsed: gone (only inside FUTURE) | Blue version **pops and fades** in ~0.3s |
+| FUTURE cooling down | Window gone; "FUTURE.exe recharging 3.1s" chip |
+
+## How it fits the window rules
+
+- **Observation is a cause, and it happens first.** The collapse is recorded at the moment FUTURE sees the
+  pair (2.5s before it reaches PRESENT), then PRESENT physics uses it. FUTURE never invents anything; it
+  *decides* something.
+- **Same result in every window.** Each pair's outcome comes from a seed; the observation event stores
+  which pair was collapsed and to what. PRESENT and FUTURE always agree.
+- **Keep Echo out of the frame while FUTURE is up.** The frame's area is real at +2.5s, so missiles in it
+  hit 2.5s early. Echo waits at spawn or on the pad while observing.
+- **No sensor or gates needed.** The missile stream itself is the barrier.
 
 ## Engine/UI needs
 
 | Need | Owner | Notes |
 |---|---|---|
-| Sensor trigger (non-lethal beam) → event carrying a random seed | P2 + shared types | Adds a new event type to `WorldEvent` |
-| Missile sequence built from the seed (skimmers, strikes, barrage) | P2 | Must be identical in every window |
-| Solvability checker + reroll | P3 | `src/levels/` |
-| Time-locked gates | P2 | e.g. `timeLocked: true` on a gate |
-| One trigger opening the left gate and closing the exit gate | P2 | Today one lever targets one gate. The exit gate fits the existing gate fields (`chargeDuration 0`, `stayOpenDuration 13`) |
-| FUTURE available until the sequence starts, then dark; PAST not launched | P4 + P1 | Uses the per-level window settings (README). Keep the window and show it dark; closing and reopening windows can be blocked as pop-ups |
+| Missile pair entity: two versions (low/high or spot A/B), period, phase | P2 | Both versions deadly unless observed |
+| "Observed" check: next pair inside the FUTURE frame (in its +2.5s view) → `PAIR_OBSERVED {pairId, outcome}` event | P2 + shared types | New event type in `WorldEvent` |
+| Outcome from a seed (random per pair, per attempt) | P2 | Must match across windows |
+| Renderer: blue superposed in PRESENT always; red/vanish only in FUTURE | P2 | |
+| FUTURE: disappears after one observation, 4s cooldown, PAST not launched | P4 + P1 | Per-level window settings (README). Keep the window and show it dark/minimised; closing and reopening can be blocked as a pop-up |
 
 ## Open questions
 
-- "Avoidable" sensor: if the player never trips it, nothing opens. Should that be the only way forward
-  (trip it when ready), or can it be jumped, with a different route that's worse?
-- Should a death mid-sequence restart instantly, or show the sequence that killed you first?
-- 3 or 4 missiles? Tune after playtesting.
+- If the player observes a pair but misses its window, they wait for the cooldown and try again. Is that
+  fine, or should there be a limit (e.g. 3 observations per attempt)?
+- Should zone 1 always be height pairs and zone 2 spot pairs, or mix types later in the level?
+- Should the real version get a tiny hint in PRESENT (e.g. a faint outline) on an easy mode?
