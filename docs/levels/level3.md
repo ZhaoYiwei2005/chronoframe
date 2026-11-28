@@ -1,68 +1,98 @@
 # Level 03: Quantum Strike (working title)
 
-**Teaches:** FUTURE = prediction. Use the forecast to choose *when* and *where* to move.
-**Status:** Idea. Needs engine + UI work.
+**Teaches:** FUTURE = prediction. Watch the future, remember it, then live through it.
+**Status:** Idea (redesigned). Needs engine + UI work.
 
 ## Settings
 
 | Window | Time offset | Available for | Cooldown | Size | Needed? |
 |---|---|---|---|---|---|
 | PRESENT | 0.0s | infinite | – | 720×480 | always |
-| PAST | −2.0s | infinite | – | 340×340 | yes (restore the bombed bridge) |
-| FUTURE | **+2.5s** | **3s** | **6s** (9s cycle) | 340×380 | yes (forecast) |
+| PAST | – | **not available** in this level | – | – | no |
+| FUTURE | **+5.0s** | from level start **until the missiles start** (7s after the trip), then goes dark | none: one forecast per attempt, reset on death | **400×300** (covers the field) | yes |
 
-**Key timings**
-- Missiles are visible in PRESENT only **0.2s** before impact, too late to react.
-  FUTURE +2.5s shows each strike 2.5s early, which is ~360px of running room at 145 px/s.
-- Strike pattern loops every **6s**. A 3s peek shows half of it. Because the FUTURE cycle is 9s
-  (not a multiple of 6), the next peek shows **the other half**, so two peeks reveal the full pattern.
-  That makes memorising part of the puzzle.
-- Blast: ~40px radius, lethal for 0.3s.
-- Bombed bridge: 200px. A missile destroys it at a fixed time; PAST −2.0s keeps it for 2s after the
-  hit, and crossing takes ~1.4s.
-- No-forecast version (easier): FUTURE available for **infinite**, no cooldown.
+**Key timings** (T0 = moment Echo trips the sensor)
+
+| Time | What happens |
+|---|---|
+| T0 | Sensor tripped. Random sequence armed (new seed every attempt) |
+| T0 → T0+2 | Time to drag FUTURE over the field. FUTURE shows T0+5 → T0+7: calm |
+| T0+2 → T0+7 | FUTURE shows the **whole sequence** (T0+7 → T0+12) |
+| **T0+7** | Missiles start. **Left gate opens.** FUTURE goes dark ("signal lost") |
+| T0+7 → T0+12 | The sequence: 3–4 missiles over 5s |
+| **T0+13** | **Exit gate closes** (1s after the last missile) |
+
+- Why +5s and a 7s delay: FUTURE shows k seconds ahead, so to see a 5s sequence in full you need
+  k ≥ 5. The extra 2s before the first missile is drag time. Delay = k + 2.
+- Field: ~380px between the gates. Running straight across takes ~2.6s, so the remaining ~3.4s is
+  waiting and dodging.
+- Death resets the clock (PR #19): the sensor re-arms, FUTURE comes back, and **a new random sequence**
+  is drawn.
+
+**Concept demo:** [media/level3_concept.mp4](media/level3_concept.mp4) (GIF: [media/level3_concept.gif](media/level3_concept.gif))
 
 ## Concept (P3)
 
-"Quantum missiles" you can only see coming through the FUTURE window. FUTURE is used to predict
-when and where they land.
+1. **Sensor.** A detection beam near spawn. It's harmless, but tripping it arms a missile sequence.
+   The player chooses *when* to trip it, so they can line up FUTURE first.
+2. **Forecast.** Drag FUTURE over the field in the middle and watch the sequence that's about to happen.
+   **The order, timing and positions are randomised on every retry**, so it can't be learned by heart;
+   it has to be read each time.
+3. **Signal lost.** When the missiles start, FUTURE goes dark and the left gate opens.
+4. **Cross from memory.** The exit gate in front of the portal closes 1s after the last missile, so
+   the player has to cross *during* the sequence.
 
-## Making it fit "pure time-shift" (team decision, PR #14)
+## Missile types
 
-The team removed FUTURE-only objects, so the missiles should exist in every timeline, but **be
-practically invisible until impact**: a missile appears 0.2s before it hits, far too late to react in
-PRESENT. FUTURE shows the same strike early (by its offset, 2.5s here), so the impact zone, flash and crater are visible in time
-to dodge. Nothing exists only in FUTURE; FUTURE is simply the only window early enough to be useful.
+Each type asks for a different response. A sequence draws 3–4 of them in random order.
 
-Possible schedule: each missile has a `target` rect, a `period` and a `phaseOffset` (like lasers),
-or it fires from a lever/trigger event (causal: FUTURE can't show it until the trigger happens).
+| Type | Path | How to survive |
+|---|---|---|
+| **Low skimmer** | Flies right → left at ankle height (y ≈ 286), 320 px/s | **Jump** as it reaches you (airtime 0.56s) |
+| **High skimmer** | Flies right → left at y ≈ 230, which only hits a *jumping* Echo | **Stay on the ground** |
+| **Strike** | Drops on a spot (40px blast) | **Be somewhere else**: pass early or wait |
+| **Barrage** | 3–4 strikes in a row covering ~120px for ~1.5s | **Stay put** until it ends |
 
-## Limited forecast (P3 idea)
+### Generator rules (randomised per attempt)
 
-The FUTURE window only works for a short burst, e.g. 3s on and 6s cooldown, then goes dark.
-The player gets a glimpse (where and when the strike lands) and has to remember it.
+- 3–4 missiles inside the 5s window, at most one barrage.
+- At least 0.9s between missiles that cross Echo's path (a jump plus landing takes ~0.6s).
+- Strikes land between the gates, never on the gate tiles.
+- **Every sequence must be solvable.** A small checker simulates "run / wait / jump" choices and rerolls
+  if no plan reaches the exit gate before it closes. The checker can live in `src/levels/`.
+- Seeded at the trip, and the seed is stored with the trip event, so all three windows show the
+  identical sequence (FUTURE's preview matches what really happens).
 
-- Turns FUTURE into a resource: spend the forecast at the right moment.
-- Pairs well with a missile pattern that's long but fixed: peek once, memorise, run.
-- **Who builds it:** window on/off state is UI (P4) plus sync (P1, broadcast the cooldown). The rule
-  "FUTURE has no effect while dark" is physics (P2).
+## How it looks (one random draw, as in the demo)
 
-## Level sketch
+1. Trip the sensor, then drag FUTURE over the field. Echo waits behind the closed left gate,
+   *outside* the forecast.
+2. Forecast: low skimmer → barrage on the right side → high skimmer.
+3. Signal lost, gate opens. Run; **jump** the low skimmer; **stop** before the barrage and wait it out;
+   stay **grounded** while the high skimmer passes overhead; run for the exit.
 
-1. A long open floor with no cover. Missiles hit random-looking spots on a fixed pattern.
-2. FUTURE over the floor ahead shows craters 2.5s early, so you walk the gaps.
-3. Midway: a brittle bridge that a missile *will* destroy. Combo: PAST restores it after the strike.
-4. Limited-forecast version: the window only lights up for 3s per 9s cycle (see Settings).
+## Rules that keep it fair
+
+- **Gates are time-locked** (lock icon): windows don't shift them. Otherwise FUTURE over the left gate
+  would open it 5s early and let the player cross before any missiles. *(New rule, engine work.)*
+- **Echo stays out of the forecast area during the preview.** A window makes its area real at the
+  shifted time, so missiles inside FUTURE would hit Echo 5s early. The closed left gate handles this.
+- **Causality.** Before the trip, FUTURE shows a calm field: the cause hasn't happened yet.
 
 ## Engine/UI needs
 
-| Need | Owner |
-|---|---|
-| Missile/strike entity (target rect, timing, lethal on impact, crater effect) | P2 |
-| Very late visual telegraph in PRESENT, full strike visible early via FUTURE | P2 (renderer) |
-| FUTURE window cooldown (on/off timer, dark state, sync to other windows) | P4 + P1 |
+| Need | Owner | Notes |
+|---|---|---|
+| Sensor trigger (non-lethal beam) → event carrying a random seed | P2 + shared types | Adds a new event type to `WorldEvent` |
+| Missile sequence built from the seed (skimmers, strikes, barrage) | P2 | Must be identical in every window |
+| Solvability checker + reroll | P3 | `src/levels/` |
+| Time-locked gates | P2 | e.g. `timeLocked: true` on a gate |
+| One trigger opening the left gate and closing the exit gate | P2 | Today one lever targets one gate. The exit gate fits the existing gate fields (`chargeDuration 0`, `stayOpenDuration 13`) |
+| FUTURE available until the sequence starts, then dark; PAST not launched | P4 + P1 | Uses the per-level window settings (README). Keep the window and show it dark; closing and reopening windows can be blocked as pop-ups |
 
 ## Open questions
 
-- Do missiles destroy terrain (bridges), or only kill Echo?
-- Is the cooldown per level (difficulty setting) or global?
+- "Avoidable" sensor: if the player never trips it, nothing opens. Should that be the only way forward
+  (trip it when ready), or can it be jumped, with a different route that's worse?
+- Should a death mid-sequence restart instantly, or show the sequence that killed you first?
+- 3 or 4 missiles? Tune after playtesting.

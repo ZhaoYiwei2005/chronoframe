@@ -6,8 +6,8 @@ Working notes for CHRONOFRAME levels, one file per level. Ideation, not final sp
 |---|---|---|---|
 | [01](level1.md) | Broken Bridge | PAST restores a crumbled bridge; twin lasers synced by a time shift | Playable on `main` |
 | [02](level2.md) | Missed Ride | A platform leaves at spawn; board it via PAST | Idea, needs engine work |
-| [03](level3.md) | Quantum Strike | Missiles you can only see coming through a FUTURE "forecast" | Idea, needs engine/UI work |
-| [04](level4.md) | Timeline Sandwich | PAST and FUTURE both needed, windows reused mid-run | Idea |
+| [03](level3.md) | Quantum Strike | Trip a sensor, preview a random missile sequence in FUTURE, cross from memory | Idea, needs engine/UI work |
+| [04](level4.md) | Timeline Sandwich | ⏸ Parked: redundant with Level 1's laser sync | Slot open |
 
 ---
 
@@ -45,8 +45,11 @@ Summary:
 |---|---|---|---|
 | 01 | −2.0s, 340×340 | +4.0s, 340×380 | none |
 | 02 | −3.0s, 260×260 | +2.0s (optional) | none |
-| 03 | −2.0s, 340×340 | +2.5s, 340×380 | FUTURE 3s on / 6s cooldown |
-| 04 | −2.0s, 280×280 | +3.0s, 280×280 | none |
+| 03 | not available | +5.0s, 400×300 | FUTURE until the missiles start (7s after the sensor), then dark |
+| 04 | parked | parked | – |
+
+Concept demo videos for Levels 2–4 (Level 4 parked) are in [media/](media/). They're scripted mockups, not engine footage.
+Regenerate them with `media/make_concept_demos.py`, which needs Pillow, imageio, imageio-ffmpeg and numpy.
 
 **Code support needed (team decision):** today these are global. Offsets come from
 `TIMELINE_OFFSET_SEC` in `src/shared/types.ts` (currently PAST −2, FUTURE +4) and window sizes from
@@ -91,7 +94,8 @@ global defaults. That's a shared-contract change, so it needs P1/P2/P4 sign-off.
 - Should overlapping PAST and FUTURE mean something (cancel back to PRESENT, or freeze objects) instead of
   top window wins?
 - Per-level window settings (see above): agree the `LevelConfig.windows` shape with the team.
-  Unequal offsets per level (e.g. Level 4's −2 / +3) are what make mismatch puzzles have one answer.
+  For a mismatch puzzle to have one answer, PAST's shift must be at least as long as the gap you need
+  (see Level 4).
 
 ## Ideas backlog (not assigned to a level yet)
 
