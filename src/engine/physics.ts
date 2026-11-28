@@ -154,20 +154,35 @@ function resolveActiveTutorialId(
   }
 
   const leverPulled = snapshot.eventLog.some((e) => e.type === 'LEVER_PULLED');
-  const futureOverTarget =
-    level.gates.some((gate) => isTimelineOverRect('future', gate, snapshot.worldAnchor, windows)) ||
-    level.lasers.some(
-      (laser) =>
-        laser.futureOnly &&
-        isTimelineOverRect(
-          'future',
-          { x: laser.x - 10, y: laser.y, w: 20, h: laser.height },
-          snapshot.worldAnchor,
-          windows
-        )
-    );
+  const futureOverGate = level.gates.some((gate) =>
+    isTimelineOverRect('future', gate, snapshot.worldAnchor, windows)
+  );
+  const laserSyncedByLens =
+    level.lasers.length >= 2 &&
+    (isTimelineOverRect(
+      'future',
+      {
+        x: level.lasers[1].x - 10,
+        y: level.lasers[1].y,
+        w: 20,
+        h: level.lasers[1].height,
+      },
+      snapshot.worldAnchor,
+      windows
+    ) ||
+      isTimelineOverRect(
+        'past',
+        {
+          x: level.lasers[0].x - 10,
+          y: level.lasers[0].y,
+          w: 20,
+          h: level.lasers[0].height,
+        },
+        snapshot.worldAnchor,
+        windows
+      ));
 
-  if (state.hasCrossedPit && futureOverTarget && byTrigger.has('FUTURE_OVER_GATE')) {
+  if (state.hasCrossedPit && (futureOverGate || laserSyncedByLens) && byTrigger.has('FUTURE_OVER_GATE')) {
     return byTrigger.get('FUTURE_OVER_GATE')!;
   }
 
@@ -202,9 +217,9 @@ function evaluateAllTimelines(
   eventLog: WorldEvent[]
 ): Record<TimelineMode, EvaluatedWorld> {
   return {
-    past: evaluateWorld(level, worldTime + TIMELINE_OFFSET_SEC.past, eventLog, 'past'),
-    present: evaluateWorld(level, worldTime + TIMELINE_OFFSET_SEC.present, eventLog, 'present'),
-    future: evaluateWorld(level, worldTime + TIMELINE_OFFSET_SEC.future, eventLog, 'future'),
+    past: evaluateWorld(level, worldTime + TIMELINE_OFFSET_SEC.past, eventLog),
+    present: evaluateWorld(level, worldTime + TIMELINE_OFFSET_SEC.present, eventLog),
+    future: evaluateWorld(level, worldTime + TIMELINE_OFFSET_SEC.future, eventLog),
   };
 }
 

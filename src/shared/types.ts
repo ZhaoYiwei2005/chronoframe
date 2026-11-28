@@ -61,7 +61,6 @@ export interface LevelConfig {
     period: number;
     fireDuration: number;
     phaseOffset: number;
-    futureOnly?: boolean;
   }>;
   movingPlatforms?: Array<{
     id: string;

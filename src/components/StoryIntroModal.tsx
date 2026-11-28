@@ -107,8 +107,12 @@ export function StoryIntroModal({ open, onClose }: StoryIntroModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label="Chronoframe Story Intro"
+      onClick={onClose}
     >
-      <div className="cf-glass-strong relative w-full max-w-3xl overflow-hidden rounded-2xl p-6 text-left">
+      <div
+        className="cf-glass-strong relative w-full max-w-3xl overflow-hidden rounded-2xl p-6 text-left"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="h-2.5 w-2.5 rounded-full bg-rose-400/80" />

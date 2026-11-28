@@ -4,7 +4,7 @@
  * lasers, and moving platforms at any localT (worldTime + offset).
  */
 
-import { LevelConfig, Rect, TimelineMode, WorldEvent } from '../shared/types';
+import { LevelConfig, Rect, WorldEvent } from '../shared/types';
 import { PHYSICS } from './constants';
 
 export interface EvaluatedBridge extends Rect {
@@ -43,7 +43,6 @@ export interface EvaluatedLaser {
   period: number;
   fireDuration: number;
   phaseOffset: number;
-  futureOnly?: boolean;
   state: 'idle' | 'warning' | 'firing';
   lethal: boolean;
   timeUntilFire: number;
@@ -104,8 +103,7 @@ function positiveMod(value: number, period: number): number {
 export function evaluateWorld(
   level: LevelConfig,
   localT: number,
-  eventLog: WorldEvent[],
-  mode?: TimelineMode
+  eventLog: WorldEvent[]
 ): EvaluatedWorld {
   const bridges: EvaluatedBridge[] = level.brittleBridges.map((bridge) => {
     const touchedEvent = findLatestEvent(eventLog, 'BRIDGE_TOUCHED', bridge.id);
@@ -198,17 +196,6 @@ export function evaluateWorld(
   });
 
   const lasers: EvaluatedLaser[] = level.lasers.map((laser) => {
-    if (laser.futureOnly && mode !== 'future') {
-      return {
-        ...laser,
-        state: 'firing',
-        lethal: true,
-        timeUntilFire: 0,
-        warningIntensity: 1,
-        fireProgress: 0.5,
-      };
-    }
-
     const cycleT = positiveMod(localT + laser.phaseOffset, laser.period);
     const warningWindow = Math.min(2.0, Math.max(0, laser.period - laser.fireDuration));
 
