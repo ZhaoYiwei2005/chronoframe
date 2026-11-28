@@ -13,8 +13,8 @@ export interface WindowBounds {
   viewportY: number; // screenY + title bar height
   width: number;     // innerWidth
   height: number;    // innerHeight
-  focusedAt: number; // performance.now() on focus (highest = topmost)
-  aliveAt: number;   // heartbeat timestamp
+  focusedAt: number; // getSyncTimestamp() on focus; shared-origin ms (highest = topmost)
+  aliveAt: number;   // getSyncTimestamp() heartbeat; same shared-origin ms as focusedAt
 }
 
 export interface InputState {
