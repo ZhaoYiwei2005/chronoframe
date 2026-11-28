@@ -54,6 +54,19 @@ describe('sync runtime', { concurrency: false }, () => {
     assert.deepEqual(handle.getMyBounds(), handle.getWindows().present);
   });
 
+  test('a transport delivering during subscribe is queued until local initialization is ready', () => {
+    const subscribe = transport.subscribe.bind(transport);
+    transport.subscribe = (handler) => {
+      const unsubscribe = subscribe(handler);
+      handler({ type: 'WINDOW_BOUNDS', payload: peer('past') });
+      return unsubscribe;
+    };
+    const handle = start();
+    assert.ok(handle.getWindows().present);
+    assert.ok(handle.getWindows().past);
+    assert.deepEqual(handle.getMissingModes(), ['future']);
+  });
+
   test('starts focusedAt from document.hasFocus and changes it only on a real focus event', () => {
     const handle = start();
     assert.equal(handle.getMyBounds().focusedAt, browser.origin);
@@ -227,6 +240,20 @@ describe('sync runtime', { concurrency: false }, () => {
     browser.key('keyup', 'Space');
     browser.window.dispatchEvent(new Event('blur'));
     assert.deepEqual(handle.getInput(), input({ restart: true }));
+  });
+
+  test('hiding a window clears local held and pending input, and visible restoration accepts new input', () => {
+    const handle = start();
+    browser.key('keydown', 'KeyA');
+    browser.key('keydown', 'Space');
+    browser.key('keyup', 'Space');
+    browser.document.hidden = true;
+    browser.document.dispatchEvent(new Event('visibilitychange'));
+    assert.deepEqual(handle.getInput(), input());
+    browser.document.hidden = false;
+    browser.document.dispatchEvent(new Event('visibilitychange'));
+    browser.key('keydown', 'KeyD');
+    assert.deepEqual(handle.getInput(), input({ right: true }));
   });
 
   test('a lens forwards keyboard changes with its own source and clears on blur', () => {
@@ -420,5 +447,16 @@ describe('sync runtime', { concurrency: false }, () => {
         assert.equal(browser.document.listenerCount(), 0);
       }
     }
+  });
+
+  test('startup failure releases listeners and the transport instead of leaving half-initialized state', () => {
+    transport.send = () => { throw new Error('Transport unavailable'); };
+    assert.throws(() => start(), /Transport unavailable/);
+    assert.equal(transport.closeCalls, 1);
+    assert.equal(transport.listeners.size, 0);
+    assert.equal(browser.frames.size, 0);
+    assert.equal(browser.intervals.size, 0);
+    assert.equal(browser.window.listenerCount(), 0);
+    assert.equal(browser.document.listenerCount(), 0);
   });
 });

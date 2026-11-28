@@ -5,6 +5,8 @@ import { getSyncTimestamp } from './clock';
 import { createKeyboardTracker, EMPTY_INPUT, isInputStateEqual, mergeInputStates } from './input';
 import type { KeyboardTracker } from './input';
 import { getMyWindowBounds } from './windowManager';
+import type { SyncDebugState } from './debug';
+export type { SyncDebugState } from './debug';
 
 export interface SyncTransport {
   send(message: SyncMessage): void;
@@ -20,15 +22,6 @@ export interface StartSyncOptions {
   staleTimeoutMs?: number;
   heartbeatIntervalMs?: number;
   createTransport?: () => SyncTransport;
-}
-
-export interface SyncDebugState {
-  mode: TimelineMode;
-  myBounds: WindowBounds;
-  windows: Partial<Record<TimelineMode, WindowBounds>>;
-  missingModes: TimelineMode[];
-  input: InputState;
-  lastSnapshotAt: number | null;
 }
 
 export interface SyncHandle {
