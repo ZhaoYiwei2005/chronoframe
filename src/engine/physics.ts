@@ -170,9 +170,10 @@ function resolveActiveTutorialId(
     return byTrigger.get('CROSSED_PIT')!;
   }
 
-  const pastOverPit = level.brittleBridges.some((bridge) =>
-    isTimelineOverRect('past', bridge, snapshot.worldAnchor, windows)
-  );
+  const firstBridge = level.brittleBridges[0];
+  const pastOverPit = firstBridge
+    ? isTimelineOverRect('past', firstBridge, snapshot.worldAnchor, windows)
+    : false;
   if (state.hasSeenBridgeCrumble && pastOverPit && byTrigger.has('PAST_OVER_PIT')) {
     return byTrigger.get('PAST_OVER_PIT')!;
   }
@@ -482,10 +483,10 @@ function stepFixedTick(
 
   const echoRect: Rect = { x: echo.x, y: echo.y, w: ECHO_WIDTH, h: ECHO_HEIGHT };
 
-  // Track crossing the pit onto the right ledge
+  // Track crossing the first pit onto the middle/right ledge
   if (level.brittleBridges.length > 0) {
-    const maxBridgeRight = Math.max(...level.brittleBridges.map((b) => b.x + b.w));
-    if (echo.x >= maxBridgeRight - 4 && echo.grounded) {
+    const firstBridgeRight = Math.min(...level.brittleBridges.map((b) => b.x + b.w));
+    if (echo.x >= firstBridgeRight - 4 && echo.grounded) {
       state.hasCrossedPit = true;
     }
   }
