@@ -10,7 +10,18 @@ import { getTimelineOffset, isWindowEnabled } from '../shared/types';
 import type { LevelConfig, TimelineMode } from '../shared/types';
 import type { InputState, WindowBounds, WorldSnapshot } from '../shared/protocol';
 import { LEVELS, getLevelById } from '../levels';
-import { createInitialSnapshot, renderFrame, stepPhysics } from '../engine';
+import {
+  createInitialSnapshot,
+  isMuted,
+  notifyPresentClosed,
+  processGameAudio,
+  renderFrame,
+  startBgm,
+  stepPhysics,
+  stopBgm,
+  toggleMute,
+  unlockAudio,
+} from '../engine';
 import {
   launchWindow,
   resizeWindowToLevel,
@@ -20,7 +31,6 @@ import {
 import type { SyncHandle } from '../sync';
 import { isMockMode, mockBounds, mockSnapshot } from './dev/mockData';
 import { LevelCompleteModal } from './LevelCompleteModal';
-import { TutorialOverlay } from './TutorialOverlay';
 
 export interface GameViewportProps {
   mode: TimelineMode;
@@ -96,6 +106,7 @@ export function GameViewport({ mode }: GameViewportProps) {
 
   const [missingModes, setMissingModes] = useState<TimelineMode[]>([]);
   const [reopenError, setReopenError] = useState<string | null>(null);
+  const [muted, setMutedState] = useState<boolean>(() => isMuted());
   const [hud, setHud] = useState<HudState>(() => ({
     levelId: levelRef.current.id,
     worldTime: 0,
@@ -184,6 +195,21 @@ export function GameViewport({ mode }: GameViewportProps) {
     renderFrame(ctx, mode, levelRef.current, centeredSnap, bounds);
   }, [mode]);
 
+  // Light ambient BGM + Web Audio unlock on first gesture (PRESENT window only)
+  useEffect(() => {
+    if (isMockMode || mode !== 'present') return;
+    const onGesture = () => unlockAudio();
+    window.addEventListener('pointerdown', onGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', onGesture, { capture: true, passive: true });
+    startBgm();
+    return () => {
+      window.removeEventListener('pointerdown', onGesture, { capture: true });
+      window.removeEventListener('keydown', onGesture, { capture: true });
+      stopBgm();
+      notifyPresentClosed();
+    };
+  }, [mode]);
+
   // Live multi-window sync + 60 FPS viewport loop
   useEffect(() => {
     if (isMockMode) return;
@@ -243,6 +269,7 @@ export function GameViewport({ mode }: GameViewportProps) {
               if (!current) return;
               const next = stepPhysics(current, levelRef.current, input, windows, dt);
               snapshotRef.current = next;
+              processGameAudio(current, next, levelRef.current);
               const importantChange =
                 next.activeTutorialId !== current.activeTutorialId ||
                 next.levelCleared !== current.levelCleared;
@@ -293,10 +320,6 @@ export function GameViewport({ mode }: GameViewportProps) {
     if (!nextLevel) return;
     syncRef.current?.sendLoadLevel(nextLevel.id);
   }, [nextLevel]);
-
-  const activeTutorialStep = currentLevel.tutorialSteps?.find(
-    (step) => step.id === hud.activeTutorialId
-  );
 
   const meta = MODE_META[mode];
   const pastEnabled = isWindowEnabled(currentLevel, 'past');
@@ -378,7 +401,7 @@ export function GameViewport({ mode }: GameViewportProps) {
         </div>
       )}
 
-      {/* PRESENT HUD: Tutorial instruction + signature floating timeline pill */}
+      {/* PRESENT HUD: signature floating timeline pill */}
       {mode === 'present' && (
         <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex flex-col items-center gap-2 px-3">
           {reopenError && (
@@ -386,16 +409,6 @@ export function GameViewport({ mode }: GameViewportProps) {
               {reopenError}
             </div>
           )}
-
-          <TutorialOverlay
-            message={activeTutorialStep?.message ?? null}
-            highlightWindow={activeTutorialStep?.highlightWindow}
-            offsetSec={
-              activeTutorialStep?.highlightWindow
-                ? getTimelineOffset(currentLevel, activeTutorialStep.highlightWindow)
-                : undefined
-            }
-          />
 
           <div className="cf-glass-strong pointer-events-auto flex flex-wrap items-center justify-center gap-3 rounded-full px-4 py-1.5">
             <button
@@ -405,6 +418,23 @@ export function GameViewport({ mode }: GameViewportProps) {
               className="flex h-7 w-7 items-center justify-center rounded-full border border-line-strong bg-white text-xs font-bold text-ink transition hover:bg-slate-50 active:scale-95"
             >
               ↺
+            </button>
+            <button
+              type="button"
+              onClick={() => setMutedState(toggleMute())}
+              aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+              title={muted ? 'Unmute audio' : 'Mute audio'}
+              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-line-strong bg-white text-ink transition hover:bg-slate-50 active:scale-95"
+            >
+              {muted ? (
+                <svg viewBox="0 0 16 16" fill="currentColor" className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true">
+                  <path d="M7.5 3.25a.75.75 0 0 0-1.28-.53L3.72 5.22H2a.75.75 0 0 0-.75.75v4.06c0 .414.336.75.75.75h1.72l2.5 2.5a.75.75 0 0 0 1.28-.53V3.25Zm3.78 2.47a.75.75 0 1 0-1.06 1.06L11.44 8l-1.22 1.22a.75.75 0 1 0 1.06 1.06L12.5 9.06l1.22 1.22a.75.75 0 1 0 1.06-1.06L13.56 8l1.22-1.22a.75.75 0 0 0-1.06-1.06L12.5 6.94l-1.22-1.22Z" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 16 16" fill="currentColor" className="h-3.5 w-3.5 text-present" aria-hidden="true">
+                  <path d="M7.5 3.25a.75.75 0 0 0-1.28-.53L3.72 5.22H2a.75.75 0 0 0-.75.75v4.06c0 .414.336.75.75.75h1.72l2.5 2.5a.75.75 0 0 0 1.28-.53V3.25Zm3.53 1.72a.75.75 0 0 0-1.06 1.06 2.75 2.75 0 0 1 0 3.94.75.75 0 1 0 1.06 1.06 4.25 4.25 0 0 0 0-6.06Zm2.12-2.12a.75.75 0 0 0-1.06 1.06 5.75 5.75 0 0 1 0 8.18.75.75 0 1 0 1.06 1.06 7.25 7.25 0 0 0 0-10.3Z" />
+                </svg>
+              )}
             </button>
 
             <div className="flex items-center gap-1.5">

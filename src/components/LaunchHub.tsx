@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { getTimelineOffset, isWindowEnabled } from '../shared/types';
 import type { TimelineMode } from '../shared/types';
 import { LEVELS, getLevelById } from '../levels';
+import { startAudioRelayHost, stopAudioRelayHost } from '../engine';
 import { SyncChannel, launchAllWindows, launchWindow } from '../sync';
 import { PopupHelpBanner } from './PopupHelpBanner';
 import { StoryIntroModal } from './StoryIntroModal';
@@ -23,6 +24,7 @@ function formatOffsetClock(seconds: number): string {
 export function LaunchHub() {
   const [selectedLevelId, setSelectedLevelId] = useState<string>(LEVELS[0]?.id ?? 'level-1');
   const [introOpen, setIntroOpen] = useState<boolean>(() => !hasSeenIntro());
+  const [introMode, setIntroMode] = useState<'auto' | 'video' | 'storyboard'>('auto');
   const [blockedModes, setBlockedModes] = useState<TimelineMode[]>([]);
   const [onlineModes, setOnlineModes] = useState<Partial<Record<TimelineMode, number>>>({});
   const selectedLevel = getLevelById(selectedLevelId);
@@ -72,6 +74,7 @@ export function LaunchHub() {
       window.clearInterval(timer);
       unsubscribe();
       channel.close();
+      stopAudioRelayHost();
     };
   }, []);
 
@@ -80,12 +83,14 @@ export function LaunchHub() {
   );
 
   const handleLaunchAll = useCallback(() => {
+    startAudioRelayHost();
     const result = launchAllWindows(selectedLevelId, { activeModes: activeModesList });
     setBlockedModes(result.blocked);
   }, [selectedLevelId, activeModesList]);
 
   const handleOpenSingle = useCallback(
     (mode: TimelineMode) => {
+      if (mode === 'present') startAudioRelayHost();
       const otherActiveModes = activeModesList.filter((m) => m !== mode);
       const ok = launchWindow(mode, selectedLevelId, { activeModes: otherActiveModes });
       if (ok) {
@@ -233,12 +238,29 @@ export function LaunchHub() {
           </button>
           <button
             type="button"
-            onClick={() => setIntroOpen(true)}
+            onClick={() => {
+              setIntroMode('storyboard');
+              setIntroOpen(true);
+            }}
             aria-label="How to play"
             title="How to play"
             className="cf-glass flex h-10 w-10 cursor-pointer items-center justify-center rounded-full font-mono text-sm font-semibold text-ink transition hover:bg-white"
           >
             ?
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setIntroMode('video');
+              setIntroOpen(true);
+            }}
+            aria-label="Play intro story video"
+            title="Watch intro story"
+            className="cf-glass flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-present transition hover:bg-white"
+          >
+            <svg viewBox="0 0 16 16" fill="currentColor" className="ml-0.5 h-4 w-4" aria-hidden="true">
+              <path d="M4.5 3.25a.75.75 0 0 1 1.14-.64l7.5 4.75a.75.75 0 0 1 0 1.28l-7.5 4.75A.75.75 0 0 1 4.5 12.75V3.25Z" />
+            </svg>
           </button>
         </div>
 
@@ -306,7 +328,7 @@ export function LaunchHub() {
         </div>
       </footer>
 
-      <StoryIntroModal open={introOpen} onClose={handleCloseIntro} />
+      <StoryIntroModal open={introOpen} onClose={handleCloseIntro} mode={introMode} />
     </main>
   );
 }

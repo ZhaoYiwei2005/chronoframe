@@ -12,3 +12,19 @@ export type {
 export { createInitialSnapshot, createPhysicsState, stepPhysics } from './physics';
 export type { PhysicsTransientState } from './physics';
 export { renderFrame } from './renderer';
+export {
+  getAudioState,
+  isMuted,
+  notifyPresentClosed,
+  playSfx,
+  processGameAudio,
+  setMuted,
+  startAudioRelayHost,
+  startBgm,
+  stopAudioRelayHost,
+  stopBgm,
+  subscribeAudioState,
+  toggleMute,
+  unlockAudio,
+} from './sound';
+export type { SfxName } from './sound';

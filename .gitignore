@@ -21,3 +21,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Intro video tooling
+.venv-video
+scripts/intro_video/stills
+__pycache__

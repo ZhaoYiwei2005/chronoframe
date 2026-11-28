@@ -751,6 +751,7 @@ function drawLaserSequences(
     ctx.strokeRect(totalX - 4, gantryY, totalW + 8, 14);
 
     for (const slot of seq.slots) {
+      const isEntrySlot = slot.slotIndex === 0;
       const isExitSlot = slot.slotIndex === seq.slots.length - 1;
       const midX = slot.x + slot.w / 2;
 
@@ -784,7 +785,11 @@ function drawLaserSequences(
       ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(isExitSlot ? 'EXIT 5' : `${slot.slotIndex + 1}`, midX, floorY + 14);
+      ctx.fillText(
+        isEntrySlot ? 'ENTRANCE 1' : isExitSlot ? 'EXIT 5' : `${slot.slotIndex + 1}`,
+        midX,
+        floorY + 14
+      );
 
       // Emitter LED on gantry
       ctx.fillStyle = slot.active ? '#f43f5e' : slot.safeIndicator ? '#10b981' : '#94a3b8';

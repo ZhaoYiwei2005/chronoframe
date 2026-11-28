@@ -9,6 +9,8 @@ import { useEffect, useState } from 'react';
 export interface StoryIntroModalProps {
   open: boolean;
   onClose: () => void;
+  /** 'auto' plays video when available; 'video' prefers video; 'storyboard' shows the 4-beat guide. */
+  mode?: 'auto' | 'video' | 'storyboard';
 }
 
 interface StoryBeat {
@@ -50,7 +52,7 @@ const STORY_BEATS: readonly StoryBeat[] = [
   },
 ];
 
-export function StoryIntroModal({ open, onClose }: StoryIntroModalProps) {
+export function StoryIntroModal({ open, onClose, mode = 'auto' }: StoryIntroModalProps) {
   const [hasVideoFile, setHasVideoFile] = useState<boolean | null>(null);
   const [beatIndex, setBeatIndex] = useState(0);
 
@@ -59,7 +61,7 @@ export function StoryIntroModal({ open, onClose }: StoryIntroModalProps) {
       setBeatIndex(0);
       return;
     }
-    if (hasVideoFile !== null) return;
+    if (mode === 'storyboard' || hasVideoFile !== null) return;
 
     let cancelled = false;
     fetch('/media/intro_story.mp4', { method: 'HEAD' })
@@ -89,6 +91,7 @@ export function StoryIntroModal({ open, onClose }: StoryIntroModalProps) {
   if (!open) return null;
 
   const beat = STORY_BEATS[beatIndex];
+  const showVideo = mode !== 'storyboard' && hasVideoFile === true;
 
   return (
     <div
@@ -110,7 +113,7 @@ export function StoryIntroModal({ open, onClose }: StoryIntroModalProps) {
         >
           ×
         </button>
-        {hasVideoFile === true ? (
+        {showVideo ? (
           <div className="overflow-hidden rounded-xl border border-line bg-slate-950">
             <video
               src="/media/intro_story.mp4"
