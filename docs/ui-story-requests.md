@@ -1,28 +1,15 @@
 # feat/ui-story-LJS — interface requests from Person 4
 
-Status after rebasing onto `main` at `3643397` (P1 sync PR #8, P2 engine PR #9). P4 does not edit files owned by P1, P2 or P3, or the shared contracts; each open item goes in through its owner.
+Status after rebasing onto `main` at `3643397` (P1 sync PR #8, P2 engine PR #9) and two macOS probe runs. P4 does not edit files owned by P1, P2 or P3, or the shared contracts; each open item goes in through its owner.
 
 ## Open items (need an answer or a change)
 
 | # | Owner | Item |
 | --- | --- | --- |
-| 11 | P1, P2 | **Physics stops whenever PRESENT is "hidden" — which happens during normal play on macOS.** See below. |
-| 4 | P1 | Heartbeat runs on main-thread `setInterval`, which drops to 1 Hz (sometimes 0 Hz) in hidden windows. |
 | 7 | P2 | Clear time for `LevelCompleteModal`: `worldTime` when `levelCleared` turns true? Does `worldTime` reset on death? |
 | 8 | ALL | When PRESENT is closed and reopened, the level restarts from `createInitialSnapshot` — confirm this is the intended behaviour. |
 | 10 | ALL | `index.html`: remove the hard-coded body classes `bg-[#0a0d12] text-slate-100`; colours come from `src/index.css`. |
-
-### 11. PRESENT physics freezes while PRESENT is hidden
-
-`startViewportLoop` runs on `requestAnimationFrame` and skips physics while `document.hidden`. The Stage 0 probe on macOS (MacBook Air M4, Chrome 154) shows that Chrome marks PRESENT as hidden far more often than expected: when the Hub is clicked, while PAST is dragged across PRESENT, and when focus moves between game windows. In that state `requestAnimationFrame` runs at 0 Hz, so the world would stop during ordinary play.
-
-What kept running in every state: a timer inside a Web Worker (steady 10 Hz at a 100 ms interval in all 43 measured groups).
-
-Proposal: drive PRESENT's fixed-step physics and snapshot publishing from a Worker tick (keep the accumulator and the 5-step cap), and keep rendering on `requestAnimationFrame`. A Worker-driven heartbeat fixes item 4 the same way. Still to confirm: whether PRESENT was actually invisible on screen at those moments (if it was visible but reported hidden, PAST and FUTURE would also stop drawing while visible).
-
-### 4. Heartbeat under throttling
-
-`startSync` sends heartbeats from `setInterval(…, 500)` with a 3000 ms stale timeout. In hidden windows the probe measured main-thread timers at 1 Hz, with 0 Hz in some 1 s samples; Chrome's intensive throttling reduces this to once per minute after 5 minutes hidden. A hidden but open window can therefore be reported as missing. Proposal: send the heartbeat from a Worker timer.
+| 4 | P1 (low) | Heartbeat runs on main-thread `setInterval`. Hidden windows measured 1 Hz (one earlier run showed 0 Hz samples), and Chrome's intensive throttling drops to once a minute after 5 minutes hidden, so a long-hidden lens can be reported missing. Effect is mild (reopening it just reloads that lens). Optional fix: send the heartbeat from a Worker timer, which stayed at 10 Hz in every state. |
 
 ## Resolved
 
@@ -35,6 +22,7 @@ Proposal: drive PRESENT's fixed-step physics and snapshot publishing from a Work
 | 6 | Physics | `stepPhysics(snapshot, level, input, windows, dt)` with a clamped `dt`; called by `startViewportLoop` at 1/60 s. |
 | 7a | Tutorial state | `activeTutorialId` is computed inside `stepPhysics` (P2). |
 | 9 | Commands | `sendLoadLevel` / `sendResetLevel` apply locally in PRESENT and broadcast. |
+| 11 | PRESENT hidden | Second probe run confirmed `visibilityState` is accurate: PRESENT is reported hidden only when it is really not visible. `startViewportLoop` pausing physics while PRESENT is hidden is therefore acceptable (the player cannot see Echo then); no change needed. |
 | — | Loop ownership | P1's `startViewportLoop` owns the loop; P4's `GameViewport` wires `startSync` + `startViewportLoop` + P2 callbacks and disposes both (loop first). |
 
 ## Stage 0 browser probe results (macOS)
@@ -49,8 +37,10 @@ MacBook Air 15" M4, macOS 26.6.2, Chrome 154, no external monitor, DPR 2. Probe 
 | `BroadcastChannel` self-delivery | The sending object never received its own message (23/23); a second object in the same window always did. |
 | `performance.now()` across windows | Same instant: PAST read 1424 ms, PRESENT 398083 ms; `timeOrigin + now()` agreed within about 1 ms. |
 | Named-window reuse | At most one window per mode at any time; opening from inside a popup works. Re-opening an open window by name reloads it (now avoided by `launchWindow`). |
-| Window geometry | Side border 0 px; title bar + toolbar 87 px; consistent across windows. Visual alignment check still to do. |
-| Channel round trip | Not measured on macOS (about 1 ms in headless Chrome). |
+| Window geometry | Side border 0 px; title bar + toolbar 87 px; consistent across windows. |
+| Visual alignment | Desktop grid continuous across overlapping windows: 0 px offset for PAST and FUTURE against PRESENT. |
+| `visibilityState` | Matches what is on screen: hidden only when the window is actually covered or minimised. |
+| Channel round trip | Median 1.2–1.4 ms, max 2.5 ms (8 pings per window). |
 | Windows (OS) | Not yet tested. |
 
 ## Gameplay risks (for P2 and P3)
