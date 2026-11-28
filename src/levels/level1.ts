@@ -15,32 +15,36 @@ export const level1: LevelConfig = {
   portal: { x: 645, y: 242, w: 36, h: 78 },
   platforms: [
     { id: 'left-ledge', x: 0, y: 320, w: 190, h: 160 },
-    { id: 'right-ledge', x: 390, y: 320, w: 330, h: 160 },
+    { id: 'middle-ledge', x: 390, y: 320, w: 90, h: 160 },
+    { id: 'right-ledge', x: 525, y: 320, w: 195, h: 160 },
   ],
-  spikes: [{ id: 'pit-spikes', x: 190, y: 375, w: 200, h: 25 }],
+  spikes: [
+    { id: 'pit-spikes', x: 190, y: 375, w: 200, h: 25 },
+    { id: 'pit-spikes-2', x: 480, y: 375, w: 45, h: 25 },
+  ],
   brittleBridges: [
     { id: 'bridge-1', x: 190, y: 320, w: 200, h: 16, crumbleDelay: 0.35 },
   ],
-  levers: [{ id: 'lever-1', x: 445, y: 312, targetGateId: 'gate-1' }],
-  gates: [{ id: 'gate-1', x: 550, y: 225, w: 22, h: 95, chargeDuration: 2.0 }],
+  levers: [{ id: 'lever-1', x: 435, y: 312, targetGateId: 'gate-1' }],
+  gates: [{ id: 'gate-1', x: 525, y: 225, w: 22, h: 95, chargeDuration: 2.0 }],
   lasers: [
     {
       id: 'laser-1',
-      x: 496,
+      x: 470,
       y: 110,
       height: 210,
       period: 6.0,
-      fireDuration: 4.0,
-      phaseOffset: 0.0,
+      fireDuration: 4.8,
+      phaseOffset: 4.8,
     },
     {
       id: 'laser-2',
-      x: 524,
+      x: 553,
       y: 110,
       height: 210,
       period: 6.0,
-      fireDuration: 4.0,
-      phaseOffset: 4.0,
+      fireDuration: 4.8,
+      phaseOffset: 2.8,
     },
   ],
   tutorialSteps: [
@@ -70,7 +74,7 @@ export const level1: LevelConfig = {
       id: 'tut-5',
       trigger: 'LEVER_PULLED',
       message:
-        "Drag violet FUTURE.exe (+2.0s) over the second laser and gate — it syncs the lasers and opens the gate early!",
+        'Drag FUTURE.exe (+2.0s) over the gate & right laser (keep the left laser in PRESENT), then jump the gap when both lasers turn off!',
       highlightWindow: 'future',
     },
     {
