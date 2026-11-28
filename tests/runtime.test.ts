@@ -34,7 +34,10 @@ describe('sync runtime', { concurrency: false }, () => {
   });
 
   function start(mode: TimelineMode = 'present', options: StartSyncOptions = {}) {
-    const handle = startSync(mode, { ...options, createTransport: () => transport });
+    const handle = startSync(mode, {
+      createHeartbeat: config => browser.createHeartbeat(transport, config),
+      ...options, createTransport: () => transport,
+    });
     handles.push(handle);
     return handle;
   }
@@ -92,6 +95,31 @@ describe('sync runtime', { concurrency: false }, () => {
     assert.equal(transport.ofType('WINDOW_BOUNDS').length, 1);
   });
 
+  test('getMyBounds samples movement before sync rAF without bypassing the broadcast throttle', () => {
+    const handle = start();
+    browser.advanceTo(8);
+    browser.window.screenX += 40;
+    browser.window.screenY += 30;
+    const bounds = handle.getMyBounds();
+    assert.equal(bounds.viewportX, 148);
+    assert.equal(bounds.viewportY, 302);
+    assert.equal(bounds.aliveAt, browser.origin + 8);
+    assert.deepEqual(handle.getWindows().present, bounds);
+    assert.equal(transport.ofType('WINDOW_BOUNDS').length, 1);
+    browser.frameAt(16);
+    assert.equal(transport.ofType('WINDOW_BOUNDS').length, 2);
+    assert.equal(transport.ofType('WINDOW_BOUNDS').at(-1)?.payload.viewportX, 148);
+  });
+
+  test('reading bounds after disposal does not restore local membership', () => {
+    const handle = start();
+    const bounds = handle.getMyBounds();
+    handle.dispose();
+    browser.window.screenX += 40;
+    assert.deepEqual(handle.getMyBounds(), bounds);
+    assert.deepEqual(handle.getWindows(), {});
+  });
+
   test('120Hz movement compares with last sent bounds and eventually sends the stopped final position', () => {
     const handle = start();
     browser.window.screenX = 110;
@@ -132,6 +160,74 @@ describe('sync runtime', { concurrency: false }, () => {
     browser.advanceTo(500);
     assert.equal(transport.ofType('WINDOW_BOUNDS').length, 2);
     assert.equal(transport.ofType('WINDOW_BOUNDS').at(-1)?.payload.aliveAt, browser.origin + 500);
+  });
+
+  test('worker heartbeats continue while main-thread tick delivery is paused', () => {
+    start();
+    browser.mainThreadPaused = true;
+    browser.advanceTo(2000);
+    assert.equal(browser.intervals.size, 0, 'the runtime must not schedule a main-thread heartbeat');
+    assert.equal(transport.ofType('WINDOW_BOUNDS').length, 5);
+    assert.equal(transport.ofType('WINDOW_BOUNDS').at(-1)?.payload.aliveAt, browser.origin + 2000);
+    assert.equal(browser.pendingWorkerTicks.size, 1, 'ticks are coalesced while main is stalled');
+    browser.resumeMainThread();
+    assert.equal(transport.ofType('WINDOW_BOUNDS').length, 5, 'main housekeeping does not duplicate a heartbeat');
+  });
+
+  test('resuming a stalled main thread grants bounded time for queued peer messages', () => {
+    const handle = start();
+    online('past');
+    remoteInput('past', { left: true, jump: true });
+    browser.mainThreadPaused = true;
+    browser.advanceTo(10000);
+    browser.resumeMainThread();
+    assert.ok(handle.getWindows().past, 'a delayed local callback is not evidence of peer closure');
+    browser.advanceTo(12999);
+    assert.ok(handle.getWindows().past);
+    browser.advanceTo(13000);
+    assert.equal(handle.getWindows().past, undefined, 'a genuinely silent peer expires after the grace period');
+    assert.deepEqual(handle.getInput(), input());
+    assert.equal(transport.ofType('WINDOW_CLOSED').length, 0, 'timeout never announces physical closure');
+  });
+
+  test('a queued peer heartbeat after resume prevents a false leave and rejoin', () => {
+    const memberships: string[][] = [];
+    const handle = start('present', { onWindowsChange: windows => memberships.push(Object.keys(windows)) });
+    online('past');
+    const changes = memberships.length;
+    browser.mainThreadPaused = true;
+    browser.advanceTo(10000);
+    browser.resumeMainThread();
+    browser.advanceTo(10500);
+    online('past');
+    browser.advanceTo(13000);
+    assert.ok(handle.getWindows().past);
+    assert.equal(memberships.length, changes);
+  });
+
+  test('repeated slow housekeeping cannot keep extending the same recovery grace period', () => {
+    const handle = start();
+    online('past');
+    remoteInput('past', { left: true });
+    for (let now = 1000; now <= 4000; now += 1000) {
+      browser.mainThreadPaused = true;
+      browser.advanceTo(now);
+      browser.resumeMainThread();
+      if (now < 4000) assert.ok(handle.getWindows().past);
+    }
+    assert.equal(handle.getWindows().past, undefined);
+    assert.deepEqual(handle.getInput(), input());
+  });
+
+  test('explicit closure removes a peer immediately during resume grace', () => {
+    const handle = start();
+    online('past');
+    browser.mainThreadPaused = true;
+    browser.advanceTo(10000);
+    browser.document.dispatchEvent(new Event('resume'));
+    browser.resumeMainThread();
+    transport.receive({ type: 'WINDOW_CLOSED', mode: 'past' });
+    assert.equal(handle.getWindows().past, undefined);
   });
 
   test('membership callbacks fire for joins and leaves, not every incoming position update', () => {
@@ -294,6 +390,30 @@ describe('sync runtime', { concurrency: false }, () => {
     assert.equal(transport.ofType('WORLD_SNAPSHOT').length, 2);
   });
 
+  for (const heartbeatIntervalMs of [250, 500, 1000]) {
+    test(`idle snapshot replay follows the ${heartbeatIntervalMs}ms heartbeat with timer jitter tolerance`, () => {
+      const handle = start('present', { heartbeatIntervalMs });
+      browser.advanceTo(1);
+      handle.publishSnapshot(snapshot());
+      browser.advanceTo(heartbeatIntervalMs - 1);
+      assert.equal(transport.ofType('WORLD_SNAPSHOT').length, 1);
+      browser.advanceTo(heartbeatIntervalMs);
+      assert.equal(transport.ofType('WORLD_SNAPSHOT').length, 2, 'a 1ms phase difference must not skip the heartbeat');
+      browser.advanceTo(heartbeatIntervalMs * 2);
+      assert.equal(transport.ofType('WORLD_SNAPSHOT').length, 3);
+    });
+  }
+
+  test('heartbeat does not replay a snapshot that was just published by the engine', () => {
+    const handle = start();
+    browser.advanceTo(490);
+    handle.publishSnapshot(snapshot());
+    browser.advanceTo(500);
+    assert.equal(transport.ofType('WORLD_SNAPSHOT').length, 1);
+    browser.advanceTo(1000);
+    assert.equal(transport.ofType('WORLD_SNAPSHOT').length, 2);
+  });
+
   test('cached snapshots are detached from caller-owned nested objects', () => {
     const handle = start();
     const state = snapshot();
@@ -301,6 +421,16 @@ describe('sync runtime', { concurrency: false }, () => {
     state.echo.x = 9999;
     state.worldAnchor.y = 9999;
     state.eventLog.push({ type: 'BRIDGE_TOUCHED', entityId: 'bridge-1', at: 20 });
+    online('past');
+    assert.deepEqual(transport.ofType('WORLD_SNAPSHOT').at(-1)?.payload, snapshot());
+  });
+
+  test('mutating a transported snapshot does not corrupt subsequent cache replay', () => {
+    const handle = start();
+    handle.publishSnapshot(snapshot());
+    const delivered = transport.ofType('WORLD_SNAPSHOT')[0].payload;
+    delivered.echo.x = 9999;
+    delivered.eventLog.push({ type: 'BRIDGE_TOUCHED', entityId: 'bridge-1', at: 20 });
     online('past');
     assert.deepEqual(transport.ofType('WORLD_SNAPSHOT').at(-1)?.payload, snapshot());
   });
@@ -402,6 +532,7 @@ describe('sync runtime', { concurrency: false }, () => {
     assert.deepEqual(transport.ofType('INPUT_STATE').at(-1)?.payload, input());
     assert.equal(browser.frames.size, 0);
     assert.equal(browser.intervals.size, 0);
+    assert.equal(browser.workerIntervals.size, 0);
     assert.equal(browser.window.listenerCount(), 0);
     assert.equal(browser.document.listenerCount(), 0);
   });
@@ -414,7 +545,8 @@ describe('sync runtime', { concurrency: false }, () => {
     start();
     assert.equal(firstTransport.ofType('WINDOW_CLOSED').length, 0);
     assert.equal(firstTransport.closeCalls, 1);
-    assert.equal(browser.intervals.size, 1);
+    assert.equal(browser.intervals.size, 0);
+    assert.equal(browser.workerIntervals.size, 1);
     assert.equal(browser.frames.size, 1);
     const before = transport.ofType('WINDOW_BOUNDS').length;
     browser.advanceTo(500);
@@ -435,6 +567,10 @@ describe('sync runtime', { concurrency: false }, () => {
     assert.equal(transport.closeCalls, 1);
     assert.equal(browser.frames.size, 0);
     assert.equal(browser.intervals.size, 0);
+    assert.equal(browser.workerIntervals.size, 0);
+    const messagesAfterClose = transport.sent.length;
+    browser.advanceTo(2000);
+    assert.equal(transport.sent.length, messagesAfterClose, 'closed windows cannot reappear through a late heartbeat');
   });
 
   test('timing options reject zero, negative, NaN, and infinite values without leaking resources', () => {
@@ -458,5 +594,38 @@ describe('sync runtime', { concurrency: false }, () => {
     assert.equal(browser.intervals.size, 0);
     assert.equal(browser.window.listenerCount(), 0);
     assert.equal(browser.document.listenerCount(), 0);
+    assert.equal(browser.workerIntervals.size, 0);
+  });
+
+  test('heartbeat startup failure releases resources without a timer fallback', () => {
+    assert.throws(() => start('present', {
+      createHeartbeat() { throw new Error('Worker unavailable'); },
+    }), /Worker unavailable/);
+    assert.equal(transport.closeCalls, 1);
+    assert.equal(browser.intervals.size, 0);
+    assert.equal(browser.workerIntervals.size, 0);
+    assert.equal(browser.frames.size, 0);
+    assert.equal(browser.window.listenerCount(), 0);
+    assert.equal(browser.document.listenerCount(), 0);
+  });
+
+  test('asynchronous heartbeat failure stops the runtime and reports once', () => {
+    let fail: (error: Error) => void = () => {};
+    const errors: Error[] = [];
+    start('present', {
+      createHeartbeat(config) {
+        fail = config.onError;
+        return browser.createHeartbeat(transport, config);
+      },
+      onError: error => errors.push(error),
+    });
+    const error = new Error('Worker script failed');
+    fail(error); fail(error);
+    assert.deepEqual(errors, [error]);
+    assert.equal(browser.workerIntervals.size, 0);
+    assert.equal(browser.intervals.size, 0);
+    assert.equal(browser.frames.size, 0);
+    assert.equal(transport.closeCalls, 1);
+    assert.equal(transport.ofType('WINDOW_CLOSED').length, 0);
   });
 });

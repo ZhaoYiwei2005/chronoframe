@@ -3,7 +3,15 @@ import { afterEach, beforeEach, describe, test } from 'node:test';
 import { buildWindowUrl, launchAllWindows, launchWindow } from '../src/sync/windowManager';
 import type { TimelineMode } from '../src/shared/types';
 
-type MockHandle = { closed: boolean; focusCalls: number; focus(): void };
+type MockHandle = {
+  closed: boolean;
+  focusCalls: number;
+  readable: boolean;
+  navigations: string[];
+  location: { href: string; replace(url: string): void };
+  focus(): void;
+  finishNavigation(): void;
+};
 type OpenCall = { url: string; name: string; features: string };
 type ScreenBounds = { availLeft?: number; availTop?: number; availWidth: number; availHeight: number };
 const modes: TimelineMode[] = ['present', 'past', 'future'];
@@ -16,6 +24,49 @@ describe('window launching', { concurrency: false }, () => {
   let blocked: Set<TimelineMode>;
   let thrown: Set<TimelineMode>;
   let screenBounds: ScreenBounds;
+  let namedWindows: Map<string, MockHandle>;
+
+  function makeHandle(name: string, initialUrl = 'about:blank'): MockHandle {
+    let currentUrl = initialUrl;
+    const handle: MockHandle = {
+      closed: false,
+      focusCalls: 0,
+      readable: true,
+      navigations: [],
+      location: {
+        get href() {
+          if (!handle.readable) throw new Error('Cross-origin access denied');
+          return currentUrl;
+        },
+        replace(url: string) { handle.navigations.push(url); },
+      },
+      focus() { this.focusCalls += 1; },
+      finishNavigation() { currentUrl = this.navigations.at(-1) ?? currentUrl; },
+    };
+    handles.push(handle);
+    namedWindows.set(name, handle);
+    return handle;
+  }
+
+  function installLauncher() {
+    const mockWindow = {
+      location: new URL('https://game.example.test/nested/chronoframe/?old=1#hub'),
+      screen: screenBounds,
+      open(url: string, name: string, features: string) {
+        calls.push({ url, name, features });
+        const mode = name.replace('chronoframe-', '') as TimelineMode;
+        if (thrown.has(mode)) throw new Error('Popup unavailable');
+        let handle = namedWindows.get(name);
+        if (!handle || handle.closed) {
+          if (blocked.has(mode)) return null;
+          handle = makeHandle(name);
+        }
+        if (url) handle.location.replace(url);
+        return handle;
+      },
+    };
+    Object.defineProperty(globalThis, 'window', { value: mockWindow, writable: true, configurable: true });
+  }
 
   beforeEach(() => {
     originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
@@ -24,30 +75,13 @@ describe('window launching', { concurrency: false }, () => {
     handles = [];
     blocked = new Set();
     thrown = new Set();
+    namedWindows = new Map();
     screenBounds = { availLeft: 0, availTop: 24, availWidth: 1920, availHeight: 1056 };
-    const mockWindow = {
-      location: new URL('https://game.example.test/nested/chronoframe/?old=1#hub'),
-      screen: screenBounds,
-      open(url: string, name: string, features: string) {
-        calls.push({ url, name, features });
-        const mode = new URL(url).searchParams.get('mode') as TimelineMode;
-        if (thrown.has(mode)) throw new Error('Popup unavailable');
-        if (blocked.has(mode)) return null;
-        const handle: MockHandle = {
-          closed: false,
-          focusCalls: 0,
-          focus() { this.focusCalls += 1; },
-        };
-        handles.push(handle);
-        return handle;
-      },
-    };
-    Object.defineProperty(globalThis, 'window', { value: mockWindow, writable: true, configurable: true });
+    installLauncher();
     Object.defineProperty(globalThis, 'screen', { value: screenBounds, writable: true, configurable: true });
   });
 
   afterEach(() => {
-    // Expire genuine module references without adding a test-only product API.
     for (const handle of handles) handle.closed = true;
     if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
     else Reflect.deleteProperty(globalThis, 'window');
@@ -85,12 +119,26 @@ describe('window launching', { concurrency: false }, () => {
     assert.equal(new URL(buildWindowUrl('future')).searchParams.has('levelId'), false);
   });
 
+  test('missing and empty level IDs omit the parameter instead of inheriting the current level', () => {
+    window.location.search = '?mode=present&levelId=stale-level&old=1';
+    for (const levelId of [undefined, '']) {
+      const url = new URL(buildWindowUrl('past', levelId));
+      assert.equal(url.origin, 'https://game.example.test');
+      assert.equal(url.pathname, '/nested/chronoframe/');
+      assert.equal(url.search, '?mode=past');
+      assert.equal(url.hash, '');
+    }
+    assert.equal(launchWindow('future', ''), true);
+    assert.equal(new URL(handles[0].navigations[0]).searchParams.has('levelId'), false);
+  });
+
   test('opens PRESENT first, then PAST and FUTURE with stable names and expected normal-screen sizes', () => {
     assert.deepEqual(launchAllWindows('level-1'), { opened: modes, blocked: [] });
-    assert.deepEqual(calls.map((call) => new URL(call.url).searchParams.get('mode')), modes);
+    assert.ok(calls.every(call => call.url === ''));
+    assert.deepEqual(handles.map(handle => new URL(handle.navigations[0]).searchParams.get('mode')), modes);
     assert.deepEqual(calls.map((call) => call.name), modes.map((mode) => `chronoframe-${mode}`));
-    assert.deepEqual(calls.map((call) => {
-      assert.equal(new URL(call.url).searchParams.get('levelId'), 'level-1');
+    assert.deepEqual(calls.map((call, index) => {
+      assert.equal(new URL(handles[index].navigations[0]).searchParams.get('levelId'), 'level-1');
       assert.match(call.features, /(?:^|,)popup=(?:yes|1)(?:,|$)/);
       assertContained(call);
       const { width, height } = geometry(call);
@@ -118,7 +166,8 @@ describe('window launching', { concurrency: false }, () => {
     assert.deepEqual(launchAllWindows('level-2'), { opened: modes, blocked: [] });
     assert.equal(calls.length, 3);
     assert.deepEqual(handles.map((handle) => handle.focusCalls), [1, 1, 1]);
-    assert.ok(calls.every((call) => new URL(call.url).searchParams.get('levelId') === 'level-1'));
+    assert.ok(handles.every(handle => handle.navigations.length === 1
+      && new URL(handle.navigations[0]).searchParams.get('levelId') === 'level-1'));
   });
 
   test('a focus error still reuses the running window without navigating it', () => {
@@ -128,13 +177,83 @@ describe('window launching', { concurrency: false }, () => {
     assert.equal(calls.length, 1);
   });
 
+  test('a refreshed Hub reacquires loaded named windows before its first heartbeat without reloading', () => {
+    launchAllWindows('level-1');
+    for (const handle of handles) handle.finishNavigation();
+    const originalHandles = [...handles];
+    installLauncher();
+    assert.deepEqual(launchAllWindows('level-2'), { opened: modes, blocked: [] });
+    assert.equal(calls.length, 6);
+    assert.deepEqual(handles, originalHandles);
+    assert.ok(calls.every(call => call.url === ''));
+    for (const handle of handles) {
+      assert.equal(handle.navigations.length, 1);
+      assert.equal(new URL(handle.location.href).searchParams.get('levelId'), 'level-1');
+      assert.equal(handle.focusCalls, 1);
+    }
+  });
+
+  test('an expired registry never reloads a loaded named PRESENT during recovery', () => {
+    const present = makeHandle('chronoframe-present', buildWindowUrl('present', 'level-3'));
+    assert.equal(launchWindow('present', 'level-1', { activeModes: [] }), true);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, '');
+    assert.equal(present.navigations.length, 0);
+    assert.equal(present.focusCalls, 1);
+    assert.equal(new URL(present.location.href).searchParams.get('levelId'), 'level-3');
+  });
+
+  test('another launcher preserves a pending about:blank navigation before the first page commits', () => {
+    assert.equal(launchWindow('present', 'level-1'), true);
+    const present = handles[0];
+    assert.equal(present.location.href, 'about:blank');
+    installLauncher();
+    assert.equal(launchWindow('present', 'level-2', { activeModes: [] }), true);
+    assert.equal(launchWindow('present', 'level-3'), true);
+    assert.equal(calls.length, 2);
+    assert.equal(handles.length, 1);
+    assert.equal(present.navigations.length, 1);
+    assert.equal(new URL(present.navigations[0]).searchParams.get('levelId'), 'level-1');
+    present.finishNavigation();
+    assert.equal(new URL(present.location.href).searchParams.get('levelId'), 'level-1');
+  });
+
+  test('ordinary recovery preserves a named window whose location cannot be read', () => {
+    const present = makeHandle('chronoframe-present', 'https://other.example.test/');
+    present.readable = false;
+    assert.equal(launchWindow('present', 'level-1'), true);
+    assert.equal(present.navigations.length, 0);
+    assert.equal(present.focusCalls, 1);
+  });
+
+  test('failed blank-window initialization can be retried without a stuck pending marker', () => {
+    const present = makeHandle('chronoframe-present');
+    const replace = present.location.replace;
+    present.location.replace = () => { throw new Error('Navigation temporarily unavailable'); };
+    assert.equal(launchWindow('present', 'level-1'), false);
+    present.location.replace = replace;
+    installLauncher();
+    assert.equal(launchWindow('present', 'level-1'), true);
+    assert.equal(present.navigations.length, 1);
+  });
+
   test('forceReload deliberately navigates an existing named window despite activeModes', () => {
     launchWindow('past', 'level-1');
     assert.equal(launchWindow('past', 'level-2', { forceReload: true, activeModes: ['past'] }), true);
     assert.equal(calls.length, 2);
     assert.equal(calls[0].name, calls[1].name);
-    assert.equal(new URL(calls[1].url).searchParams.get('levelId'), 'level-2');
+    assert.equal(handles.length, 1);
+    assert.equal(handles[0].navigations.length, 2);
+    assert.equal(new URL(handles[0].navigations[1]).searchParams.get('levelId'), 'level-2');
     assert.equal(handles[0].focusCalls, 0);
+  });
+
+  test('forceReload explicitly replaces a loaded window after launcher refresh', () => {
+    const present = makeHandle('chronoframe-present', buildWindowUrl('present', 'level-1'));
+    assert.equal(launchWindow('present', 'level-2', { forceReload: true, activeModes: ['present'] }), true);
+    assert.equal(handles.length, 1);
+    assert.equal(present.navigations.length, 1);
+    assert.equal(new URL(present.navigations[0]).searchParams.get('levelId'), 'level-2');
   });
 
   test('reopens a closed reference without disturbing other modes', () => {
@@ -145,6 +264,18 @@ describe('window launching', { concurrency: false }, () => {
     assert.equal(calls[3].name, 'chronoframe-past');
     assert.equal(handles[0].focusCalls, 0);
     assert.equal(handles[2].focusCalls, 0);
+  });
+
+  test('a confirmed closed local handle overrides stale activeModes during recovery', () => {
+    launchAllWindows('level-1');
+    handles[1].closed = true;
+    assert.deepEqual(launchAllWindows('level-1', { activeModes: modes }), { opened: modes, blocked: [] });
+    assert.equal(calls.length, 4);
+    assert.equal(calls[3].name, 'chronoframe-past');
+    assert.equal(handles[3].closed, false);
+    assert.equal(handles[3].navigations.length, 1);
+    assert.equal(handles[0].navigations.length, 1);
+    assert.equal(handles[2].navigations.length, 1);
   });
 
   test('activeModes prevents navigation when the current context has no local handle', () => {

@@ -5,10 +5,13 @@ import { getSyncTimestamp } from './clock';
 import { createKeyboardTracker, EMPTY_INPUT, isInputStateEqual, mergeInputStates } from './input';
 import type { KeyboardTracker } from './input';
 import { getMyWindowBounds } from './windowManager';
+import { createWorkerHeartbeat } from './heartbeat';
+import type { HeartbeatHandle, HeartbeatOptions } from './heartbeat';
 import type { SyncDebugState } from './debug';
 export type { SyncDebugState } from './debug';
 
 export interface SyncTransport {
+  /** Copy/serialize synchronously, as BroadcastChannel does; do not mutate or retain the payload. */
   send(message: SyncMessage): void;
   subscribe(handler: (message: SyncMessage) => void): () => void;
   close(): void;
@@ -22,6 +25,10 @@ export interface StartSyncOptions {
   staleTimeoutMs?: number;
   heartbeatIntervalMs?: number;
   createTransport?: () => SyncTransport;
+  /** Inject alongside createTransport when testing without a browser Worker. */
+  createHeartbeat?: (options: HeartbeatOptions) => HeartbeatHandle;
+  /** Worker failures stop this runtime; no main-thread timer fallback is used. */
+  onError?: (error: Error) => void;
 }
 
 export interface SyncHandle {
@@ -62,6 +69,7 @@ export function startSync(mode: TimelineMode, options: StartSyncOptions = {}): S
   if (!isMode(mode) || ![staleTimeoutMs, heartbeatIntervalMs].every(value => Number.isFinite(value) && value > 0)) {
     throw new RangeError('Sync requires a valid mode and positive finite timing options.');
   }
+  const snapshotReplayIntervalMs = heartbeatIntervalMs - Math.min(16, heartbeatIntervalMs / 2);
   const targetWindow = window;
   const targetDocument = document;
   const transport = options.createTransport?.() ?? new SyncChannel();
@@ -80,7 +88,10 @@ export function startSync(mode: TimelineMode, options: StartSyncOptions = {}): S
   let lastSnapshotSentAt = -Infinity;
   let keyboard: KeyboardTracker | undefined;
   let frameId: number | undefined;
-  let intervalId: number | undefined;
+  let heartbeatHandle: HeartbeatHandle | undefined;
+  let lastHousekeepingAt = getSyncTimestamp();
+  let peerExpiryNotBefore = -Infinity;
+  let recoveringFromStall = false;
   let unsubscribe = () => {};
   let ready = false;
   let disposed = false;
@@ -120,8 +131,10 @@ export function startSync(mode: TimelineMode, options: StartSyncOptions = {}): S
     if (disposed) return;
     setInput(mode, input);
     if (mode !== 'present') {
-      const message: SyncMessage = { type: 'INPUT_STATE', source: mode, payload: { ...input } };
-      if (disposing) trySend(message); else transport.send(message);
+      // Keep initial bounds, input, and departure ordered on the worker's channel.
+      if (disposing) {
+        try { heartbeatHandle?.publishInput(mode, { ...input }); } catch { /* Best effort on departure. */ }
+      } else heartbeatHandle?.publishInput(mode, { ...input });
     }
   }
 
@@ -137,7 +150,8 @@ export function startSync(mode: TimelineMode, options: StartSyncOptions = {}): S
     if (force || (!lastSentBounds || hasBoundsChanged(myBounds, lastSentBounds)) && now - lastSentAt >= 16) {
       lastSentBounds = { ...myBounds };
       lastSentAt = now;
-      transport.send({ type: 'WINDOW_BOUNDS', payload: { ...myBounds } });
+      // One worker owns immediate bounds and heartbeat sends, preserving their order.
+      heartbeatHandle?.publishBounds({ ...myBounds });
     }
   }
 
@@ -154,7 +168,8 @@ export function startSync(mode: TimelineMode, options: StartSyncOptions = {}): S
   function sendCachedSnapshot() {
     if (disposed || mode !== 'present' || !lastSnapshot) return;
     lastSnapshotSentAt = getSyncTimestamp();
-    transport.send({ type: 'WORLD_SNAPSHOT', payload: structuredClone(lastSnapshot) });
+    // The cache is already detached from engine state; the transport copies for delivery.
+    transport.send({ type: 'WORLD_SNAPSHOT', payload: lastSnapshot });
   }
 
   function handleControl(message: Extract<SyncMessage, { type: 'LOAD_LEVEL' | 'RESET_LEVEL' }>) {
@@ -210,14 +225,25 @@ export function startSync(mode: TimelineMode, options: StartSyncOptions = {}): S
 
   function heartbeat() {
     if (disposed) return;
-    sendBounds(true);
     const now = getSyncTimestamp();
+    const delayed = now - lastHousekeepingAt > heartbeatIntervalMs + 16;
+    if (delayed && !recoveringFromStall) {
+      // Allow queued peer messages to arrive after a local stall or page freeze.
+      peerExpiryNotBefore = now + staleTimeoutMs;
+    }
+    // Repeated slow callbacks must not keep a silent peer alive indefinitely.
+    recoveringFromStall = delayed;
+    lastHousekeepingAt = now;
+    // The worker has already sent its heartbeat; publish only changed geometry here.
+    sendBounds(false);
     let membershipChanged = false;
-    for (const [peer, seenAt] of lastSeenLocalAt) {
-      if (now - seenAt >= staleTimeoutMs) membershipChanged = forgetPeer(peer) || membershipChanged;
+    if (now >= peerExpiryNotBefore) {
+      for (const [peer, seenAt] of lastSeenLocalAt) {
+        if (now - seenAt >= staleTimeoutMs) membershipChanged = forgetPeer(peer) || membershipChanged;
+      }
     }
     if (membershipChanged) notifyWindows();
-    if (now - lastSnapshotSentAt >= 500) sendCachedSnapshot();
+    if (now - lastSnapshotSentAt >= snapshotReplayIntervalMs) sendCachedSnapshot();
   }
 
   function onFocus() {
@@ -236,6 +262,14 @@ export function startSync(mode: TimelineMode, options: StartSyncOptions = {}): S
     else sendBounds(true);
   }
 
+  function onResume() {
+    if (disposed) return;
+    lastHousekeepingAt = getSyncTimestamp();
+    peerExpiryNotBefore = lastHousekeepingAt + staleTimeoutMs;
+    recoveringFromStall = true;
+    sendBounds(true);
+  }
+
   const onResize = () => sendBounds(true);
 
   function onPageHide() {
@@ -243,8 +277,17 @@ export function startSync(mode: TimelineMode, options: StartSyncOptions = {}): S
     disposing = true;
     const wasEmpty = isInputStateEqual(keyboard?.getState() ?? EMPTY_INPUT, EMPTY_INPUT);
     clearLocalInput();
-    if (mode !== 'present' && wasEmpty) trySend({ type: 'INPUT_STATE', source: mode, payload: { ...EMPTY_INPUT } });
-    trySend({ type: 'WINDOW_CLOSED', mode });
+    if (mode !== 'present' && wasEmpty) {
+      try { heartbeatHandle?.publishInput(mode, { ...EMPTY_INPUT }); } catch { /* Best effort on departure. */ }
+    }
+    // Stop heartbeats and send closure on their own channel, in that order.
+    const closingHeartbeat = heartbeatHandle;
+    heartbeatHandle = undefined;
+    try { closingHeartbeat?.closeWindow(mode); }
+    catch {
+      closingHeartbeat?.dispose();
+      trySend({ type: 'WINDOW_CLOSED', mode });
+    }
     dispose();
   }
 
@@ -254,12 +297,16 @@ export function startSync(mode: TimelineMode, options: StartSyncOptions = {}): S
     try { keyboard?.dispose(); } catch { /* Finish releasing all resources. */ }
     disposed = true;
     if (frameId !== undefined) targetWindow.cancelAnimationFrame(frameId);
-    if (intervalId !== undefined) targetWindow.clearInterval(intervalId);
+    const closingHeartbeat = heartbeatHandle;
+    heartbeatHandle = undefined;
+    try { closingHeartbeat?.stopWindow(mode); }
+    catch { closingHeartbeat?.dispose(); }
     targetWindow.removeEventListener('focus', onFocus);
     targetWindow.removeEventListener('blur', clearLocalInput);
     targetWindow.removeEventListener('resize', onResize);
     targetWindow.removeEventListener('pagehide', onPageHide);
     targetDocument.removeEventListener('visibilitychange', onVisibility);
+    targetDocument.removeEventListener('resume', onResume);
     inputBySource.clear();
     pendingEdges.clear();
     lastSeenLocalAt.clear();
@@ -280,19 +327,33 @@ export function startSync(mode: TimelineMode, options: StartSyncOptions = {}): S
     targetWindow.addEventListener('resize', onResize);
     targetWindow.addEventListener('pagehide', onPageHide);
     targetDocument.addEventListener('visibilitychange', onVisibility);
+    targetDocument.addEventListener('resume', onResume);
+    heartbeatHandle = (options.createHeartbeat ?? createWorkerHeartbeat)({
+      intervalMs: heartbeatIntervalMs,
+      onTick: heartbeat,
+      onError(error) {
+        if (disposed) return;
+        dispose();
+        if (options.onError) options.onError(error);
+        else throw error;
+      },
+    });
     ready = true;
     notifyWindows();
     sendBounds(true);
     for (const message of queuedMessages.splice(0)) onMessage(message);
     frameId = targetWindow.requestAnimationFrame(tick);
-    intervalId = targetWindow.setInterval(heartbeat, heartbeatIntervalMs);
   } catch (error) {
     dispose();
     throw error;
   }
 
   return {
-    getMyBounds: () => ({ ...myBounds }),
+    getMyBounds() {
+      // Rendering has its own rAF and must not depend on the sampling loop's order.
+      if (!disposed) sampleBounds();
+      return { ...myBounds };
+    },
     getWindows,
     getMissingModes,
     getInput() {

@@ -1,4 +1,5 @@
-import type { SyncMessage } from '../../src/shared/protocol';
+import type { SyncMessage, WindowBounds } from '../../src/shared/protocol';
+import type { HeartbeatHandle, HeartbeatOptions } from '../../src/sync/heartbeat';
 
 export class TrackedTarget extends EventTarget {
   private listeners = new Map<string, Set<EventListenerOrEventListenerObject>>();
@@ -50,6 +51,9 @@ export class RuntimeBrowser {
   readonly document = Object.assign(new TrackedTarget(), { hidden: false, hasFocus: () => this.focused });
   readonly frames = new Map<number, FrameRequestCallback>();
   readonly intervals = new Map<number, { callback: () => void; delay: number; due: number }>();
+  readonly workerIntervals = new Map<number, { callback: () => void; delay: number; due: number }>();
+  readonly pendingWorkerTicks = new Set<() => void>();
+  mainThreadPaused = false;
   private originals = new Map<string, PropertyDescriptor | undefined>();
   private nextId = 1;
 
@@ -89,16 +93,68 @@ export class RuntimeBrowser {
     }
   }
 
+  createHeartbeat(transport: TestTransport, options: HeartbeatOptions): HeartbeatHandle {
+    let bounds: WindowBounds | null = null;
+    let disposed = false;
+    const id = this.nextId++;
+    const deliverTick = () => {
+      this.pendingWorkerTicks.delete(deliverTick);
+      if (!disposed) options.onTick();
+    };
+    const publish = () => {
+      if (bounds) transport.send({ type: 'WINDOW_BOUNDS', payload: { ...bounds, aliveAt: this.origin + this.elapsed } });
+    };
+    this.workerIntervals.set(id, {
+      delay: options.intervalMs, due: this.elapsed + options.intervalMs,
+      callback: () => {
+        publish();
+        if (this.mainThreadPaused) this.pendingWorkerTicks.add(deliverTick);
+        else deliverTick();
+      },
+    });
+    const dispose = () => {
+      disposed = true;
+      this.workerIntervals.delete(id);
+      this.pendingWorkerTicks.delete(deliverTick);
+    };
+    return {
+      publishBounds(next) { if (!disposed) { bounds = { ...next }; publish(); } },
+      publishInput(source, input) {
+        if (!disposed) transport.send({ type: 'INPUT_STATE', source, payload: { ...input } });
+      },
+      dispose,
+      stopWindow(mode) {
+        if (disposed) return;
+        dispose();
+        if (mode !== 'present') transport.send({
+          type: 'INPUT_STATE', source: mode,
+          payload: { left: false, right: false, jump: false, restart: false },
+        });
+      },
+      closeWindow(mode) {
+        if (disposed) return;
+        dispose();
+        transport.send({ type: 'WINDOW_CLOSED', mode });
+      },
+    };
+  }
+
+  resumeMainThread() {
+    this.mainThreadPaused = false;
+    for (const tick of [...this.pendingWorkerTicks]) tick();
+  }
+
   advanceTo(target: number) {
     if (target < this.elapsed) throw new Error('Clock cannot move backwards');
     for (;;) {
-      const next = [...this.intervals.entries()].filter(([, timer]) => timer.due <= target)
+      const timers = new Map([...this.intervals, ...this.workerIntervals]);
+      const next = [...timers.entries()].filter(([, timer]) => timer.due <= target)
         .sort((a, b) => a[1].due - b[1].due)[0];
       if (!next) break;
       const [id, timer] = next;
       this.elapsed = timer.due;
       timer.due += timer.delay;
-      if (this.intervals.has(id)) timer.callback();
+      if (this.intervals.has(id) || this.workerIntervals.has(id)) timer.callback();
     }
     this.elapsed = target;
   }
