@@ -39,15 +39,15 @@ function drawPillBadge(
   const x = centerX - boxW / 2;
   const y = bottomY - boxH;
 
-  ctx.fillStyle = 'rgba(7, 10, 16, 0.88)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
   ctx.strokeStyle = accentColor;
-  ctx.lineWidth = 1;
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.roundRect(x, y, boxW, boxH, 4);
+  ctx.roundRect(x, y, boxW, boxH, 6);
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = '#f8fafc';
+  ctx.fillStyle = '#0f172a';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, centerX, y + 9);
@@ -57,7 +57,7 @@ function drawPillBadge(
     const barY = y + 17;
     const barW = boxW - 12;
     const clamped = Math.max(0, Math.min(1, progress));
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.25)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.12)';
     ctx.fillRect(barX, barY, barW, 3);
     ctx.fillStyle = accentColor;
     ctx.fillRect(barX, barY, barW * clamped, 3);
@@ -263,13 +263,13 @@ function drawBridges(
     } else {
       // Crumbled ghost silhouette
       ctx.setLineDash([5, 5]);
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(71, 85, 105, 0.42)';
+      ctx.lineWidth = 1.2;
       ctx.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2);
       ctx.setLineDash([]);
 
       ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
+      ctx.fillStyle = 'rgba(71, 85, 105, 0.72)';
       ctx.textAlign = 'center';
       ctx.fillText('CRUMBLED', b.x + b.w / 2, b.y - 6);
     }
@@ -288,10 +288,10 @@ function drawLevers(
     const handleLen = 22;
     const tipX = lever.x + Math.sin(angle) * handleLen;
     const tipY = baseY - 6 - Math.cos(angle) * handleLen;
-    const color = lever.pulled ? '#34d399' : '#f43f5e';
+    const color = lever.pulled ? '#059669' : '#e11d48';
 
     // Lever arm
-    ctx.strokeStyle = '#cbd5e1';
+    ctx.strokeStyle = '#334155';
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(lever.x, baseY - 6);
@@ -300,7 +300,7 @@ function drawLevers(
 
     // Glowing handle orb
     ctx.shadowColor = color;
-    ctx.shadowBlur = 10;
+    ctx.shadowBlur = 8;
     ctx.fillStyle = color;
     ctx.beginPath();
     ctx.arc(tipX, tipY, 5, 0, Math.PI * 2);
@@ -315,7 +315,7 @@ function drawLevers(
     ctx.strokeRect(lever.x - 10, baseY - 6, 20, 6);
 
     ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillStyle = lever.pulled ? '#6ee7b7' : '#fda4af';
+    ctx.fillStyle = lever.pulled ? '#047857' : '#be123c';
     ctx.textAlign = 'center';
     ctx.fillText(lever.pulled ? 'ACTIVE' : 'LEVER', lever.x, baseY - 34);
   }
@@ -330,25 +330,25 @@ function drawGates(
 ): void {
   ctx.save();
   for (const gate of gates) {
-    // Outer industrial gate frame
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.7)';
+    // Outer architectural gate frame
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
     ctx.fillRect(gate.x, gate.y, gate.w, gate.h);
     ctx.strokeStyle = palette.accent;
     ctx.lineWidth = 1.5;
     ctx.strokeRect(gate.x, gate.y, gate.w, gate.h);
 
     // Top shutter housing
-    ctx.fillStyle = '#1e293b';
+    ctx.fillStyle = '#334155';
     ctx.fillRect(gate.x - 3, gate.y - 6, gate.w + 6, 8);
 
     // Retractable shutter door
     const closedH = Math.max(0, gate.h * (1 - gate.openRatio));
     if (closedH > 1) {
-      ctx.fillStyle = gate.state === 'charging' ? 'rgba(56, 189, 248, 0.32)' : 'rgba(51, 65, 85, 0.9)';
+      ctx.fillStyle = gate.state === 'charging' ? 'rgba(13, 148, 136, 0.32)' : 'rgba(71, 85, 105, 0.85)';
       ctx.fillRect(gate.x + 2, gate.y + 2, gate.w - 4, closedH - 2);
 
       // Horizontal shutter ribs
-      ctx.strokeStyle = gate.state === 'charging' ? palette.accent : '#64748b';
+      ctx.strokeStyle = gate.state === 'charging' ? palette.accent : '#94a3b8';
       ctx.lineWidth = 1;
       for (let sy = gate.y + 10; sy < gate.y + closedH - 2; sy += 10) {
         ctx.beginPath();
@@ -358,7 +358,7 @@ function drawGates(
       }
 
       // Bottom edge glow
-      ctx.fillStyle = gate.solid ? '#f43f5e' : '#34d399';
+      ctx.fillStyle = gate.solid ? '#e11d48' : '#059669';
       ctx.fillRect(gate.x + 2, gate.y + closedH - 2, gate.w - 4, 2);
     }
 
@@ -366,13 +366,13 @@ function drawGates(
     const badgeCenterX = gate.x + gate.w / 2;
     const badgeBottomY = gate.y - 10;
     if (gate.state === 'closed') {
-      drawPillBadge(ctx, badgeCenterX, badgeBottomY, 'LOCKED', '#f43f5e');
+      drawPillBadge(ctx, badgeCenterX, badgeBottomY, 'LOCKED', '#e11d48');
     } else if (gate.state === 'charging') {
       const pct = Math.round(gate.openRatio * 100);
-      drawPillBadge(ctx, badgeCenterX, badgeBottomY, `CHARGING ${pct}%`, '#38bdf8', gate.openRatio);
+      drawPillBadge(ctx, badgeCenterX, badgeBottomY, `CHARGING ${pct}%`, '#0d9488', gate.openRatio);
     } else {
       const label = mode === 'future' ? 'OPEN (+2.0s)' : 'OPEN';
-      drawPillBadge(ctx, badgeCenterX, badgeBottomY, label, mode === 'future' ? '#c084fc' : '#34d399');
+      drawPillBadge(ctx, badgeCenterX, badgeBottomY, label, mode === 'future' ? '#7c3aed' : '#059669');
     }
   }
   ctx.restore();
@@ -404,8 +404,8 @@ function drawLasers(
     ctx.fill();
 
     if (laser.state === 'warning') {
-      const pulse = 0.4 + 0.6 * Math.abs(Math.sin(worldTime * (6 + 10 * laser.warningIntensity)));
-      ctx.strokeStyle = `rgba(251, 191, 36, ${pulse.toFixed(2)})`;
+      const pulse = 0.5 + 0.5 * Math.abs(Math.sin(worldTime * (6 + 10 * laser.warningIntensity)));
+      ctx.strokeStyle = `rgba(217, 119, 6, ${pulse.toFixed(2)})`;
       ctx.lineWidth = 2;
       ctx.setLineDash([7, 7]);
       ctx.lineDashOffset = -worldTime * 48;
@@ -416,14 +416,14 @@ function drawLasers(
       ctx.setLineDash([]);
 
       // Floor warning reticle
-      ctx.strokeStyle = `rgba(251, 191, 36, ${pulse.toFixed(2)})`;
+      ctx.strokeStyle = `rgba(225, 29, 72, ${pulse.toFixed(2)})`;
       ctx.beginPath();
       ctx.moveTo(laser.x - 10, bottomY - 1);
       ctx.lineTo(laser.x + 10, bottomY - 1);
       ctx.stroke();
 
       ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = '#fde68a';
+      ctx.fillStyle = '#b45309';
       ctx.textAlign = 'center';
       ctx.fillText(`! ${laser.timeUntilFire.toFixed(1)}s`, laser.x, laser.y - 14);
     } else if (laser.state === 'firing') {
@@ -460,9 +460,9 @@ function drawPortal(
   const pulse = 1 + Math.sin(worldTime * 4) * 0.05;
 
   // Outer portal ring
-  ctx.shadowColor = '#c084fc';
-  ctx.shadowBlur = 16;
-  ctx.strokeStyle = '#e879f9';
+  ctx.shadowColor = '#7c3aed';
+  ctx.shadowBlur = 14;
+  ctx.strokeStyle = '#7c3aed';
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.ellipse(cx, cy, (portal.w / 2) * pulse, (portal.h / 2) * pulse, 0, 0, Math.PI * 2);
@@ -470,9 +470,9 @@ function drawPortal(
 
   // Inner bright glow fill
   const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, portal.h / 2);
-  grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-  grad.addColorStop(0.45, 'rgba(216, 180, 254, 0.55)');
-  grad.addColorStop(1, 'rgba(168, 85, 247, 0.05)');
+  grad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+  grad.addColorStop(0.5, 'rgba(167, 139, 250, 0.55)');
+  grad.addColorStop(1, 'rgba(124, 58, 237, 0.12)');
   ctx.fillStyle = grad;
   ctx.beginPath();
   ctx.ellipse(cx, cy, (portal.w / 2 - 3) * pulse, (portal.h / 2 - 3) * pulse, 0, 0, Math.PI * 2);
@@ -481,6 +481,8 @@ function drawPortal(
   // Floating diamond core
   const bobY = cy + Math.sin(worldTime * 3.2) * 4;
   ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#6d28d9';
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(cx, bobY - 12);
   ctx.lineTo(cx + 9, bobY);
@@ -488,10 +490,11 @@ function drawPortal(
   ctx.lineTo(cx - 9, bobY);
   ctx.closePath();
   ctx.fill();
+  ctx.stroke();
   ctx.shadowBlur = 0;
 
   ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillStyle = '#f3e8ff';
+  ctx.fillStyle = '#4c1d95';
   ctx.textAlign = 'center';
   ctx.fillText('SYNC CORE', cx, portal.y - 10);
   ctx.restore();
@@ -525,20 +528,20 @@ function drawEcho(
 
   // Ground shadow
   if (echo.grounded) {
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
     ctx.beginPath();
     ctx.ellipse(cx, echo.y + ECHO_HEIGHT, 10, 3, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  ctx.shadowColor = '#22d3ee';
-  ctx.shadowBlur = 12;
+  ctx.shadowColor = 'rgba(15, 23, 42, 0.22)';
+  ctx.shadowBlur = 8;
 
   // Legs
   const legTopY = echo.y + 29 + bobY;
   const leftLegOffset = echo.grounded ? walkPhase * 4 : -2;
   const rightLegOffset = echo.grounded ? -walkPhase * 4 : 2;
-  ctx.strokeStyle = '#38bdf8';
+  ctx.strokeStyle = '#1e293b';
   ctx.lineWidth = 3;
   ctx.lineCap = 'round';
 
@@ -552,34 +555,42 @@ function drawEcho(
   ctx.lineTo(cx + 4 + rightLegOffset, echo.y + ECHO_HEIGHT - 1);
   ctx.stroke();
 
-  // Torso
-  ctx.fillStyle = '#0891b2';
-  ctx.strokeStyle = '#67e8f9';
+  // Torso (warm architectural white + coral-amber scarf accent inspired by ui-design.mp4)
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#1e293b';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.roundRect(cx - 6, echo.y + 18 + bobY, 12, 12, 2);
+  ctx.roundRect(cx - 6, echo.y + 18 + bobY, 12, 12, 3);
   ctx.fill();
   ctx.stroke();
+
+  // Scarf / collar accent
+  ctx.fillStyle = '#f97316';
+  ctx.fillRect(cx - 7, echo.y + 17 + bobY, 14, 4);
 
   // Head
   const headX = echo.x + 2;
   const headY = echo.y + bobY;
   const headW = ECHO_WIDTH - 4;
-  const headH = 18;
-  ctx.fillStyle = '#0c4a6e';
-  ctx.strokeStyle = '#67e8f9';
-  ctx.lineWidth = 2;
+  const headH = 17;
+  ctx.fillStyle = '#f8fafc';
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
-  ctx.roundRect(headX, headY, headW, headH, 3);
+  ctx.roundRect(headX, headY, headW, headH, 4);
   ctx.fill();
   ctx.stroke();
   ctx.shadowBlur = 0;
 
-  // Directional glowing eyes
+  // Directional dark-teal visor & eyes
   const eyeOffsetX = echo.facing * 2.5;
-  ctx.fillStyle = '#e0f2fe';
-  ctx.fillRect(cx - 5 + eyeOffsetX, headY + 6, 3, 4);
-  ctx.fillRect(cx + 2 + eyeOffsetX, headY + 6, 3, 4);
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.roundRect(headX + 3 + echo.facing * 1.5, headY + 4, headW - 6, 8, 2);
+  ctx.fill();
+  ctx.fillStyle = '#67e8f9';
+  ctx.fillRect(cx - 4 + eyeOffsetX, headY + 6, 2.5, 4);
+  ctx.fillRect(cx + 1.5 + eyeOffsetX, headY + 6, 2.5, 4);
 
   ctx.restore();
 }

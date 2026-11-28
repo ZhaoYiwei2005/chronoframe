@@ -1,28 +1,430 @@
 /**
  * [Person 4 — feat/ui-story]
  * Game viewport container for ?mode=past | present | future.
- * Hosts the 60 FPS <canvas> ref and connects src/sync + src/engine.
+ * Full-bleed <canvas> ensures 0px desktop coordinate alignment with P1 sync + P2 engine.
+ * Chrome & floating timeline pill bar follow ui-design.mp4.
  */
 
-import { useRef } from 'react';
-import { TimelineMode } from '../shared/types';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { TIMELINE_OFFSET_SEC } from '../shared/types';
+import type { LevelConfig, TimelineMode } from '../shared/types';
+import type { InputState, WindowBounds, WorldSnapshot } from '../shared/protocol';
+import { LEVELS, getLevelById } from '../levels';
+import { createInitialSnapshot, renderFrame, stepPhysics } from '../engine';
+import {
+  launchWindow,
+  startSync,
+  startViewportLoop,
+} from '../sync';
+import type { SyncHandle } from '../sync';
+import { isMockMode, mockBounds, mockSnapshot } from './dev/mockData';
+import { LevelCompleteModal } from './LevelCompleteModal';
+import { TutorialOverlay } from './TutorialOverlay';
 
 export interface GameViewportProps {
   mode: TimelineMode;
 }
 
+interface HudState {
+  levelId: string;
+  worldTime: number;
+  activeTutorialId: string | null;
+  levelCleared: boolean;
+  hasSnapshot: boolean;
+}
+
+const MODE_META: Record<
+  TimelineMode,
+  { title: string; offsetText: string; textClass: string; dotClass: string; borderClass: string }
+> = {
+  past: {
+    title: 'PAST',
+    offsetText: '-2.00s',
+    textClass: 'text-past',
+    dotClass: 'bg-past',
+    borderClass: 'border-past/35',
+  },
+  present: {
+    title: 'PRESENT',
+    offsetText: '0.00s',
+    textClass: 'text-present',
+    dotClass: 'bg-present',
+    borderClass: 'border-present/35',
+  },
+  future: {
+    title: 'FUTURE',
+    offsetText: '+2.00s',
+    textClass: 'text-future',
+    dotClass: 'bg-future',
+    borderClass: 'border-future/35',
+  },
+};
+
+function readInitialLevelId(): string {
+  const param = new URLSearchParams(window.location.search).get('levelId');
+  return getLevelById(param ?? LEVELS[0]?.id ?? 'level-1').id;
+}
+
+function formatClock(seconds: number): string {
+  const sign = seconds < 0 ? '-' : '';
+  const abs = Math.abs(seconds);
+  return `${sign}${abs.toFixed(2).padStart(5, '0')}`;
+}
+
 export function GameViewport({ mode }: GameViewportProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const syncRef = useRef<SyncHandle | null>(null);
+  const levelRef = useRef<LevelConfig>(getLevelById(readInitialLevelId()));
+  const snapshotRef = useRef<WorldSnapshot | null>(
+    isMockMode ? mockSnapshot({ levelId: levelRef.current.id }) : null
+  );
+  const lastHudSyncRef = useRef<number>(0);
 
-  // TODO [P1/P2/P4]: Attach SyncChannel, requestAnimationFrame loop, physics (in present), and renderer.
-  const badge = mode === 'past' ? 'PAST.exe -2.0s' : mode === 'future' ? 'FUTURE.exe +2.0s' : 'PRESENT.exe 0.0s';
+  const [missingModes, setMissingModes] = useState<TimelineMode[]>([]);
+  const [reopenError, setReopenError] = useState<string | null>(null);
+  const [hud, setHud] = useState<HudState>(() => ({
+    levelId: levelRef.current.id,
+    worldTime: 0,
+    activeTutorialId:
+      mode === 'present' ? (levelRef.current.tutorialSteps?.[0]?.id ?? null) : null,
+    levelCleared: false,
+    hasSnapshot: isMockMode,
+  }));
+
+  const syncHudFromSnapshot = useCallback((snap: WorldSnapshot | null, force = false) => {
+    if (!snap) {
+      setHud((prev) => (prev.hasSnapshot ? { ...prev, hasSnapshot: false } : prev));
+      return;
+    }
+    const now = performance.now();
+    const shouldThrottle = !force && now - lastHudSyncRef.current < 80;
+    if (shouldThrottle) return;
+    lastHudSyncRef.current = now;
+
+    setHud((prev) => {
+      if (
+        prev.hasSnapshot &&
+        prev.levelId === snap.levelId &&
+        prev.activeTutorialId === snap.activeTutorialId &&
+        prev.levelCleared === snap.levelCleared &&
+        Math.abs(prev.worldTime - snap.worldTime) < 0.04
+      ) {
+        return prev;
+      }
+      return {
+        levelId: snap.levelId,
+        worldTime: snap.worldTime,
+        activeTutorialId: snap.activeTutorialId,
+        levelCleared: snap.levelCleared,
+        hasSnapshot: true,
+      };
+    });
+  }, []);
+
+  const initPresentLevel = useCallback(
+    (levelId: string) => {
+      const nextLevel = getLevelById(levelId);
+      levelRef.current = nextLevel;
+      const bounds = syncRef.current?.getMyBounds();
+      const anchor = bounds
+        ? { x: bounds.viewportX, y: bounds.viewportY }
+        : { ...nextLevel.worldOrigin };
+      const initial = createInitialSnapshot(nextLevel, anchor);
+      snapshotRef.current = initial;
+      syncHudFromSnapshot(initial, true);
+    },
+    [syncHudFromSnapshot]
+  );
+
+  const handleLoadLevel = useCallback(
+    (levelId: string) => {
+      if (mode === 'present') {
+        initPresentLevel(levelId);
+      }
+    },
+    [mode, initPresentLevel]
+  );
+
+  const handleResetLevel = useCallback(() => {
+    if (mode === 'present') {
+      initPresentLevel(levelRef.current.id);
+    }
+  }, [mode, initPresentLevel]);
+
+  // ?mock standalone rendering preview
+  useEffect(() => {
+    if (!isMockMode) return;
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    const snap = snapshotRef.current;
+    if (!ctx || !snap) return;
+    const bounds = mockBounds(mode, {
+      viewportX: snap.worldAnchor.x,
+      viewportY: snap.worldAnchor.y,
+      width: window.innerWidth,
+      height: window.innerHeight,
+    });
+    renderFrame(ctx, mode, levelRef.current, snap, bounds);
+  }, [mode]);
+
+  // Live multi-window sync + 60 FPS viewport loop
+  useEffect(() => {
+    if (isMockMode) return;
+
+    if (mode !== 'present') {
+      snapshotRef.current = null;
+    }
+
+    const sync = startSync(mode, {
+      onSnapshot(snapshot) {
+        if (snapshot.levelId !== levelRef.current.id) {
+          levelRef.current = getLevelById(snapshot.levelId);
+        }
+        snapshotRef.current = snapshot;
+        syncHudFromSnapshot(snapshot);
+      },
+      onLoadLevel(levelId) {
+        handleLoadLevel(levelId);
+      },
+      onResetLevel() {
+        handleResetLevel();
+      },
+      onWindowsChange(windows) {
+        const missing = (['past', 'present', 'future'] as const).filter((m) => !windows[m]);
+        setMissingModes(missing);
+      },
+    });
+    syncRef.current = sync;
+
+    if (mode === 'present') {
+      initPresentLevel(levelRef.current.id);
+    }
+    setMissingModes(sync.getMissingModes());
+
+    const loop = startViewportLoop({
+      mode,
+      sync,
+      getSnapshot: () => snapshotRef.current,
+      step:
+        mode === 'present'
+          ? (
+              input: InputState,
+              windows: Partial<Record<TimelineMode, WindowBounds>>,
+              dt: number
+            ) => {
+              const current = snapshotRef.current;
+              if (!current) return;
+              const next = stepPhysics(current, levelRef.current, input, windows, dt);
+              snapshotRef.current = next;
+              const importantChange =
+                next.activeTutorialId !== current.activeTutorialId ||
+                next.levelCleared !== current.levelCleared;
+              syncHudFromSnapshot(next, importantChange);
+            }
+          : undefined,
+      render(snapshot, myBounds) {
+        const canvas = canvasRef.current;
+        const ctx = canvas?.getContext('2d');
+        if (!ctx) return;
+        const activeLevel =
+          snapshot.levelId === levelRef.current.id
+            ? levelRef.current
+            : getLevelById(snapshot.levelId);
+        renderFrame(ctx, mode, activeLevel, snapshot, myBounds, sync.getWindows());
+      },
+      isPaused: () => Boolean(snapshotRef.current?.levelCleared),
+    });
+
+    return () => {
+      loop.dispose();
+      syncRef.current = null;
+      sync.dispose();
+    };
+  }, [mode, handleLoadLevel, handleResetLevel, initPresentLevel, syncHudFromSnapshot]);
+
+  const handleReopenMode = useCallback((targetMode: TimelineMode) => {
+    const sync = syncRef.current;
+    const activeModes = sync ? (Object.keys(sync.getWindows()) as TimelineMode[]) : [];
+    const opened = launchWindow(targetMode, levelRef.current.id, { activeModes });
+    if (!opened) {
+      setReopenError(`Pop-up blocked when reopening ${targetMode.toUpperCase()}. Allow pop-ups and try again.`);
+    } else {
+      setReopenError(null);
+    }
+  }, []);
+
+  const handleReplayClick = useCallback(() => {
+    syncRef.current?.sendResetLevel();
+  }, []);
+
+  const currentLevel = getLevelById(hud.levelId);
+  const currentIndex = LEVELS.findIndex((lvl) => lvl.id === currentLevel.id);
+  const nextLevel = currentIndex >= 0 && currentIndex + 1 < LEVELS.length ? LEVELS[currentIndex + 1] : undefined;
+
+  const handleNextLevelClick = useCallback(() => {
+    if (!nextLevel) return;
+    syncRef.current?.sendLoadLevel(nextLevel.id);
+  }, [nextLevel]);
+
+  const activeTutorialStep = currentLevel.tutorialSteps?.find(
+    (step) => step.id === hud.activeTutorialId
+  );
+
+  const meta = MODE_META[mode];
+  const localClock = hud.worldTime + TIMELINE_OFFSET_SEC[mode];
+  const presentMissing = mode !== 'present' && missingModes.includes('present');
+  const peerMissingModes =
+    mode === 'present' ? missingModes.filter((m) => m !== 'present') : [];
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#0a0d12]">
-      <div className="pointer-events-none absolute left-3 top-2 z-10 rounded bg-black/70 px-2 py-1 text-xs font-bold text-slate-100">
-        {badge}
-      </div>
-      <canvas ref={canvasRef} className="block h-full w-full" />
+    <div className="relative h-screen w-screen overflow-hidden bg-base select-none">
+      {/* Full-bleed desktop-aligned canvas (0px viewport offset) */}
+      <canvas ref={canvasRef} className="absolute inset-0 block h-full w-full" />
+
+      {/* Top frosted title strip matching ui-design.mp4 */}
+      <header
+        className={`cf-glass pointer-events-none absolute inset-x-0 top-0 z-10 flex h-8 items-center justify-between border-x-0 border-t-0 px-3 ${meta.borderClass}`}
+      >
+        <div className="flex items-center gap-1.5">
+          <span className={`h-2 w-2 rounded-full ${meta.dotClass}`} />
+          <span className="hidden font-mono text-[10px] uppercase tracking-[0.16em] text-ink-muted sm:inline">
+            {currentLevel.name}
+          </span>
+        </div>
+
+        <div className={`font-mono text-[11px] font-semibold tracking-[0.2em] ${meta.textClass}`}>
+          {meta.title} &nbsp; {meta.offsetText}
+        </div>
+
+        <div className="rounded-full border border-line bg-white/80 px-2.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-ink">
+          {formatClock(localClock)}
+        </div>
+      </header>
+
+      {/* Waiting / missing PRESENT overlay in PAST and FUTURE windows */}
+      {mode !== 'present' && (!hud.hasSnapshot || presentMissing) && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-4">
+          <div className="cf-glass-strong pointer-events-auto max-w-xs rounded-2xl p-4 text-center">
+            <div className={`font-mono text-[10px] font-semibold uppercase tracking-[0.2em] ${meta.textClass}`}>
+              {presentMissing ? 'PRESENT.exe OFFLINE' : 'SYNCING TIMELINE...'}
+            </div>
+            <p className="mt-1.5 text-xs text-ink-muted">
+              {presentMissing
+                ? 'PRESENT.exe was closed. Reopen it to restart and drive this timeline lens.'
+                : 'Waiting for initial snapshot from PRESENT.exe...'}
+            </p>
+            {presentMissing && (
+              <button
+                type="button"
+                onClick={() => handleReopenMode('present')}
+                className="mt-3 rounded-full bg-present px-4 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-white shadow-sm transition hover:opacity-90"
+              >
+                Reopen PRESENT.exe
+              </button>
+            )}
+            {reopenError && <p className="mt-2 text-[11px] text-danger">{reopenError}</p>}
+          </div>
+        </div>
+      )}
+
+      {/* PRESENT HUD: Tutorial instruction + signature floating timeline pill */}
+      {mode === 'present' && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex flex-col items-center gap-2 px-3">
+          {reopenError && (
+            <div className="pointer-events-auto rounded-full border border-danger/40 bg-white/95 px-4 py-1 text-[11px] text-danger shadow-sm">
+              {reopenError}
+            </div>
+          )}
+
+          <TutorialOverlay
+            message={activeTutorialStep?.message ?? null}
+            highlightWindow={activeTutorialStep?.highlightWindow}
+          />
+
+          <div className="cf-glass-strong pointer-events-auto flex flex-wrap items-center justify-center gap-3 rounded-full px-4 py-1.5">
+            <button
+              type="button"
+              onClick={handleReplayClick}
+              title="Reset Level (R)"
+              className="flex h-7 w-7 items-center justify-center rounded-full border border-line-strong bg-white text-xs font-bold text-ink transition hover:bg-slate-50 active:scale-95"
+            >
+              ↺
+            </button>
+
+            <div className="flex items-center gap-1.5">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  missingModes.includes('past') ? 'bg-slate-300' : 'bg-past'
+                }`}
+              />
+              <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                PAST
+              </span>
+              <span className="font-mono text-[11px] font-semibold tabular-nums text-ink">
+                {formatClock(hud.worldTime + TIMELINE_OFFSET_SEC.past)}
+              </span>
+            </div>
+
+            <div className="h-4 w-px bg-line" />
+
+            <div className="flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-present" />
+              <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                NOW
+              </span>
+              <span className="font-mono text-[11px] font-semibold tabular-nums text-ink">
+                {formatClock(hud.worldTime)}
+              </span>
+            </div>
+
+            <div className="h-4 w-px bg-line" />
+
+            <div className="flex items-center gap-1.5">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  missingModes.includes('future') ? 'bg-slate-300' : 'bg-future'
+                }`}
+              />
+              <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                FUTURE
+              </span>
+              <span className="font-mono text-[11px] font-semibold tabular-nums text-ink">
+                {formatClock(hud.worldTime + TIMELINE_OFFSET_SEC.future)}
+              </span>
+            </div>
+
+            {peerMissingModes.length > 0 && (
+              <>
+                <div className="h-4 w-px bg-line" />
+                <div className="flex items-center gap-1.5">
+                  {peerMissingModes.map((missingMode) => (
+                    <button
+                      key={missingMode}
+                      type="button"
+                      onClick={() => handleReopenMode(missingMode)}
+                      className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-white transition hover:opacity-90 ${
+                        missingMode === 'past' ? 'bg-past' : 'bg-future'
+                      }`}
+                    >
+                      Reopen {missingMode}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {mode === 'present' && (
+        <LevelCompleteModal
+          open={hud.levelCleared}
+          levelName={currentLevel.name}
+          clearTimeSec={hud.worldTime}
+          onReplay={handleReplayClick}
+          onNextLevel={nextLevel ? handleNextLevelClick : undefined}
+        />
+      )}
     </div>
   );
 }
