@@ -6,6 +6,8 @@
 
 import { useEffect, useState } from 'react';
 
+const INTRO_VIDEO_URL = `${import.meta.env.BASE_URL}media/intro_story.mp4`;
+
 export interface StoryIntroModalProps {
   open: boolean;
   onClose: () => void;
@@ -64,7 +66,7 @@ export function StoryIntroModal({ open, onClose, mode = 'auto' }: StoryIntroModa
     if (mode === 'storyboard' || hasVideoFile !== null) return;
 
     let cancelled = false;
-    fetch('/media/intro_story.mp4', { method: 'HEAD' })
+    fetch(INTRO_VIDEO_URL, { method: 'HEAD' })
       .then((res) => {
         if (cancelled) return;
         const ct = res.headers.get('content-type') ?? '';
@@ -116,7 +118,7 @@ export function StoryIntroModal({ open, onClose, mode = 'auto' }: StoryIntroModa
         {showVideo ? (
           <div className="overflow-hidden rounded-xl border border-line bg-slate-950">
             <video
-              src="/media/intro_story.mp4"
+              src={INTRO_VIDEO_URL}
               autoPlay
               playsInline
               controls
