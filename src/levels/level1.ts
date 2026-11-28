@@ -1,6 +1,6 @@
 /**
  * [Person 3 — feat/levels]
- * Level 1: "Broken Bridge" + 6 interactive tutorial triggers.
+ * Level 1: "Broken Bridge" + interactive tutorial triggers.
  */
 
 import { LevelConfig } from '../shared/types';
@@ -15,23 +15,37 @@ export const level1: LevelConfig = {
   portal: { x: 645, y: 242, w: 36, h: 78 },
   platforms: [
     { id: 'left-ledge', x: 0, y: 320, w: 190, h: 160 },
-    { id: 'right-ledge', x: 390, y: 320, w: 330, h: 160 },
+    { id: 'middle-ledge', x: 390, y: 320, w: 90, h: 160 },
+    { id: 'right-ledge', x: 525, y: 320, w: 195, h: 160 },
   ],
-  spikes: [{ id: 'pit-spikes', x: 190, y: 375, w: 200, h: 25 }],
+  spikes: [
+    { id: 'pit-spikes', x: 190, y: 375, w: 200, h: 25 },
+    { id: 'pit-spikes-2', x: 480, y: 375, w: 45, h: 25 },
+  ],
   brittleBridges: [
     { id: 'bridge-1', x: 190, y: 320, w: 200, h: 16, crumbleDelay: 0.35 },
   ],
-  levers: [{ id: 'lever-1', x: 445, y: 312, targetGateId: 'gate-1' }],
-  gates: [{ id: 'gate-1', x: 550, y: 225, w: 22, h: 95, chargeDuration: 2.0 }],
+  levers: [],
+  gates: [],
   lasers: [
     {
       id: 'laser-1',
-      x: 505,
+      x: 470,
       y: 110,
       height: 210,
-      period: 4.5,
-      fireDuration: 0.7,
-      phaseOffset: 1.5,
+      period: 6.0,
+      fireDuration: 4.5,
+      phaseOffset: 4.5,
+    },
+    {
+      id: 'laser-2',
+      x: 530,
+      y: 110,
+      height: 210,
+      period: 6.0,
+      fireDuration: 4.5,
+      phaseOffset: 2.5,
+      futureOnly: true,
     },
   ],
   tutorialSteps: [
@@ -55,20 +69,15 @@ export const level1: LevelConfig = {
     {
       id: 'tut-4',
       trigger: 'CROSSED_PIT',
-      message: 'Great! Walk onto the red lever to charge the locked gate (takes 2.0s).',
-    },
-    {
-      id: 'tut-5',
-      trigger: 'LEVER_PULLED',
       message:
-        "Don't wait! Drag violet FUTURE.exe (+2.0s) over the gate — it's already open there! Watch the dashed laser warning.",
+        'Great! Drag violet FUTURE.exe (+2.0s) over the violet laser (keep the left laser in PRESENT).',
       highlightWindow: 'future',
     },
     {
-      id: 'tut-5b',
+      id: 'tut-5',
       trigger: 'FUTURE_OVER_GATE',
       message:
-        'The gate is open in the FUTURE (+2.0s)! Run through it now, and wait out the laser if the dashed warning appears.',
+        'Synced! Watch the dashed laser warning — jump the gap as soon as both lasers turn off!',
       highlightWindow: 'future',
     },
     {
