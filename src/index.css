@@ -1,5 +1,24 @@
 @import "tailwindcss";
 
+/*
+ * [Person 4 — feat/ui-story] Design tokens.
+ * PLACEHOLDER palette: the final look is decided later.
+ * Rule: components use these token classes only (bg-base, text-ink, border-past, ...),
+ * never raw hex values or Tailwind palette colours, so a restyle touches this file alone.
+ */
+@theme {
+  --color-base: #0a0d12;
+  --color-surface: #121821;
+  --color-line: #2a3442;
+  --color-ink: #e2e8f0;
+  --color-ink-muted: #94a3b8;
+  --color-past: #f59e0b;
+  --color-present: #67e8f9;
+  --color-future: #a78bfa;
+  --color-danger: #f87171;
+  --font-ui: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
 html,
 body,
 #root {
@@ -7,6 +26,17 @@ body,
   height: 100%;
   margin: 0;
   padding: 0;
-  background-color: #0a0d12;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  background-color: var(--color-base);
+  color: var(--color-ink);
+  font-family: var(--font-ui);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
