@@ -288,7 +288,7 @@ Keep it crisp (**25 seconds, `1280×720`, `< 5 MB`**) so judges stay hooked:
 | Time | Visual | On-Screen Text / Voiceover |
 | :--- | :--- | :--- |
 | **0:00 – 0:06** | Dark cyber grid booting up; glowing clock ticking `2099 // CHRONOS KERNEL: OK`. | *"Year 2099. Reality runs inside a single synchronized browser engine."* |
-| **0:06 – 0:13** | Glitch shatter! Viewport splits into 3 drifting colored frames (`PAST -2.0s`, `PRESENT 0.0s`, `FUTURE +2.0s`). Echo is stranded inside `PRESENT`. | *"A Clock-Skew Bug fractured time into three out-of-sync windows. Echo is trapped in the Present."* |
+| **0:06 – 0:13** | Glitch shatter! Viewport splits into 3 drifting colored frames (`PAST -2.0s`, `PRESENT 0.0s`, `FUTURE +4.0s`). Echo is stranded inside `PRESENT`. | *"A Clock-Skew Bug fractured time into three out-of-sync windows. Echo is trapped in the Present."* |
 | **0:13 – 0:21** | Short animated gameplay preview: cursor drags amber `PAST.exe` over a spike pit and Echo sprints across before it crumbles. | *"Echo can’t fix time from inside. Only YOU can drag the windows across your desktop to overlap timelines."* |
 | **0:21 – 0:25** | Glowing logo lockup + synth swell. | **`CHRONOFRAME`** — *"Embrace the desync."* |
 
