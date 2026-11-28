@@ -1,22 +1,27 @@
 @import "tailwindcss";
 
 /*
- * [Person 4 — feat/ui-story] Design tokens.
- * PLACEHOLDER palette: the final look is decided later.
- * Rule: components use these token classes only (bg-base, text-ink, border-past, ...),
- * never raw hex values or Tailwind palette colours, so a restyle touches this file alone.
+ * [Person 4 — feat/ui-story] Light Minimalist Frosted-Glass Design Tokens
+ * Styled after ui-design.mp4 ("One World. Three Moments.")
  */
 @theme {
-  --color-base: #0a0d12;
-  --color-surface: #121821;
-  --color-line: #2a3442;
-  --color-ink: #e2e8f0;
-  --color-ink-muted: #94a3b8;
-  --color-past: #f59e0b;
-  --color-present: #67e8f9;
-  --color-future: #a78bfa;
-  --color-danger: #f87171;
-  --font-ui: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --color-base: #f3f2ee;
+  --color-base-alt: #eae8e2;
+  --color-surface: rgba(255, 255, 255, 0.78);
+  --color-surface-strong: rgba(255, 255, 255, 0.92);
+  --color-line: rgba(15, 23, 42, 0.1);
+  --color-line-strong: rgba(15, 23, 42, 0.18);
+  --color-ink: #1e293b;
+  --color-ink-muted: #64748b;
+  --color-past: #d97706;
+  --color-past-soft: rgba(245, 158, 11, 0.14);
+  --color-present: #0d9488;
+  --color-present-soft: rgba(20, 184, 166, 0.14);
+  --color-future: #7c3aed;
+  --color-future-soft: rgba(139, 92, 246, 0.14);
+  --color-danger: #e11d48;
+  --font-ui: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 html,
@@ -26,9 +31,34 @@ body,
   height: 100%;
   margin: 0;
   padding: 0;
-  background-color: var(--color-base);
+  background: radial-gradient(circle at 50% 35%, #f7f6f2 0%, #efede7 60%, #e6e4dc 100%);
   color: var(--color-ink);
   font-family: var(--font-ui);
+}
+
+.cf-glass {
+  background: var(--color-surface);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--color-line);
+  box-shadow: 0 18px 45px rgba(15, 23, 42, 0.08), 0 1px 0 rgba(255, 255, 255, 0.7) inset;
+}
+
+.cf-glass-strong {
+  background: var(--color-surface-strong);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--color-line-strong);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.12), 0 1px 0 rgba(255, 255, 255, 0.85) inset;
+}
+
+@keyframes cf-float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+}
+
+.cf-float {
+  animation: cf-float 4s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

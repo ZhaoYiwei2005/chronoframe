@@ -1,31 +1,69 @@
 /**
  * [Person 4 — feat/ui-story]
- * Modal shown when Echo reaches SYNC CORE.
+ * Frosted glass modal shown when Echo reaches SYNC CORE.
  */
 
 export interface LevelCompleteModalProps {
   open: boolean;
+  levelName?: string;
   clearTimeSec: number;
   onReplay: () => void;
   onNextLevel?: () => void;
 }
 
-export function LevelCompleteModal({ open, clearTimeSec, onReplay, onNextLevel }: LevelCompleteModalProps) {
+export function LevelCompleteModal({
+  open,
+  levelName,
+  clearTimeSec,
+  onReplay,
+  onNextLevel,
+}: LevelCompleteModalProps) {
   if (!open) return null;
-  // TODO [P4]: Polish victory overlay & speedrun best time display.
+
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75">
-      <div className="rounded border border-violet-400 bg-slate-950 p-6 text-center">
-        <h2 className="text-lg font-bold text-violet-300">SYNC CORE REACHED</h2>
-        <p className="mt-1 text-xs text-slate-300">Time: {clearTimeSec.toFixed(2)}s</p>
-        <div className="mt-4 flex justify-center gap-3">
-          <button onClick={onReplay} className="rounded border border-slate-500 px-3 py-1 text-xs">
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/25 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Level Complete"
+    >
+      <div className="cf-glass-strong w-full max-w-sm rounded-2xl p-6 text-center">
+        <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-future">
+          SYNC CORE ALIGNED
+        </div>
+        <h2 className="mt-1.5 font-mono text-lg font-bold tracking-[0.14em] text-ink">
+          {levelName ?? 'LEVEL SYNCED'}
+        </h2>
+
+        <div className="mx-auto mt-4 inline-flex items-baseline gap-2 rounded-full border border-line bg-white/80 px-5 py-2">
+          <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-muted">
+            CLEAR TIME
+          </span>
+          <span className="font-mono text-lg font-bold tabular-nums text-ink">
+            {clearTimeSec.toFixed(2)}s
+          </span>
+        </div>
+
+        <div className="mt-6 flex items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={onReplay}
+            className="rounded-full border border-line-strong bg-white/90 px-5 py-2 font-mono text-xs font-medium uppercase tracking-[0.14em] text-ink transition hover:bg-white"
+          >
             Replay
           </button>
-          {onNextLevel && (
-            <button onClick={onNextLevel} className="rounded bg-violet-600 px-3 py-1 text-xs font-bold">
-              Next Level
+          {onNextLevel ? (
+            <button
+              type="button"
+              onClick={onNextLevel}
+              className="rounded-full bg-future px-5 py-2 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-white shadow-sm transition hover:opacity-90"
+            >
+              Next Level →
             </button>
+          ) : (
+            <span className="rounded-full border border-present/40 bg-present-soft px-4 py-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-present">
+              Milestone 1 Complete
+            </span>
           )}
         </div>
       </div>
