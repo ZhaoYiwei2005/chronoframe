@@ -4,27 +4,30 @@
 
 个人开发分支：`feat/xiawuuu-sync`，从 `feat/sync` 的 `c52bf69` 创建，已包含跨窗口时间戳修复。后续 P1 工作在此分支进行。
 
-本文是待实施计划。除时间戳修复外，以下功能尚未完成。
+本文是待实施计划与 Agent 执行规格。除时间戳修复外，以下功能尚未完成。
 
 ## 目标与范围
 
 交付一套可供 P2 引擎和 P4 页面直接接入的同步模块，使三个窗口能够启动、对齐、共享输入及状态，并判断桌面某个位置属于哪个时间线。
 
-- P1 负责 `src/sync/`、对应验证和本文。
+- P1 仅修改 `src/sync/`、对应验证测试及本文，不改动 `src/shared/`、`src/engine/`、`src/levels/`、`src/components/`。
 - P2 负责游戏时钟、物理、事件记录、世界快照内容及 Canvas 渲染。
 - P4 负责按钮、弹窗提示、GameViewport 生命周期接入和缺失窗口提示。
-- 共享协议沿用现有字段和消息类型。接口讨论先记录在本文；涉及 `src/shared/` 的协议变更需与队友对齐。
+- 共享协议严格沿用 `src/shared/protocol.ts` 与 `src/shared/types.ts` 现有字段和消息类型，不新增跨窗口消息。
 - MVP 面向同一 Chrome 配置、同一 origin、单场游戏、每个 mode 一个窗口。先在单显示器、100% 页面缩放下验证，再检查 Windows 和其他显示配置。
 
-## 当前基础
+## 当前基础与目标文件结构
 
 | 模块 | 当前状态 | 待完成 |
 | --- | --- | --- |
-| `clock.ts` | 已完成 `getSyncTimestamp()` | 后续所有窗口聚焦及心跳使用同一时钟 |
-| `windowManager.ts` | 有视口位置估算；启动函数为空 | 三窗口启动、复用、重开、拦截检测和实机校准 |
-| `channel.ts` | 基础 send / subscribe / close | 运行期同步、窗口状态和生命周期 |
-| `overlap.ts` | 已有矩形交集 | 坐标覆盖与聚焦优先级判定 |
-| 输入与接入 | 尚未实现 | 输入转发、清理及供 P2 / P4 使用的接口 |
+| `src/sync/clock.ts` | 已完成 `getSyncTimestamp()` | 后续所有窗口聚焦、心跳及接收超时使用同一时钟 |
+| `src/sync/windowManager.ts` | 有视口位置估算；启动函数为空 | 三窗口启动、单窗重开、防误重载、拦截检测、安全边框钳制与校准偏移 |
+| `src/sync/channel.ts` | 基础 `send` / `subscribe` / `close` | 保留原接口不变，供 `runtime.ts` 复用 |
+| `src/sync/overlap.ts` | 已有矩形交集 `getOverlapRect` | 点覆盖与聚焦优先级判定 `resolveTimelineAt` |
+| `src/sync/input.ts` | 待新建 | 键盘物理键采集、输入过滤、多来源合并与 1 帧边沿锁存 |
+| `src/sync/runtime.ts` | 待新建 | `startSync()` 同步运行期：窗口注册、60Hz 节流、心跳、失联剔除、快照分发、控制消息 |
+| `src/sync/debug.ts` | 待新建 | 只读调试状态快照 `SyncDebugState`，供 P4 临时调试浮层消费 |
+| `src/sync/index.ts` | 待新建 | 统一聚合导出，保留所有已有符号完全向后兼容 |
 
 ## 实施顺序与验收
 
@@ -32,120 +35,265 @@
 
 | 阶段 | 预计用时 | 交付内容 | 验收条件 |
 | --- | --- | --- | --- |
-| 0. 确认接入约定 | 20–30 分钟 | 对接接口、坐标与输入规则 | P2 / P4 能按约定独立开发，不依赖未定义消息 |
-| 1. 窗口启动与恢复 | 40–60 分钟 | launchAllWindows / launchWindow | 可启动三窗口；拦截结果准确；重试不重置已运行窗口 |
-| 2. 坐标与覆盖 | 45–60 分钟 | 视口校准、交集及时间线选择 | 拖动时参考点对齐；边界和聚焦切换符合规则 |
-| 3. 同步与存活状态 | 60–90 分钟 | 窗口注册、位置更新、心跳、快照订阅 | 移动、缩放、重开和失联恢复正确；销毁后无残留监听 |
-| 4. 键盘转发 | 40–60 分钟 | 各窗口输入、失焦释放、来源清理 | 焦点切换后可继续操作；无卡键；一次 R 不连续重置 |
-| 5. 联调与交付 | 60–90 分钟 | 调试入口、回归检查、接入示例 | P2 / P4 接入后完成完整验收；build 通过 |
+| 0. 环境与接口锁定 | 20–30 分钟 | `npm install` + `npm run build` 基线；锁定 `src/sync/` 导出签名 | 基线构建通过；P2 / P4 可按确定签名独立接入 |
+| 1. 窗口启动与恢复 | 40–60 分钟 | `launchAllWindows` / `launchWindow` / `buildWindowUrl` | 按 `present → past → future` 启动；拦截统计准确；重试不重置运行中窗口 |
+| 2. 坐标与覆盖 | 45–60 分钟 | 安全边框估算、校准偏移、交集及时间线归属 | DevTools 停靠不炸坐标；拖动参考点对齐；边界与聚焦平局符合规则 |
+| 3. 键盘输入 | 40–60 分钟 | `input.ts` 采集、过滤、多来源合并与 1 帧边沿锁存 | 焦点切换不断控；无卡键；左右同时按归零；快按 `jump`/`restart` 不漏帧 |
+| 4. 同步与存活状态 | 60–90 分钟 | `runtime.ts` 位置广播、心跳、失联清理、快照与控制消息 | 拖拽终帧不丢；StrictMode 不误发 `WINDOW_CLOSED`；晚开窗口 1s 内收快照 |
+| 5. 调试、验证与交付 | 60–90 分钟 | `debug.ts`、`index.ts`、自动化回归测试、实机验收与接入示例 | 单元测试与 `npm run build` 全部通过；Chrome 实机通过 Level 1 验收项 |
 
-### 阶段 0：先定最小接入接口
+---
 
-保留已有 `launchAllWindows(levelId)`、`getMyWindowBounds()`、`getOverlapRect()`、`resolveTimelineAt()` 和 `SyncChannel` 接口。
+### 阶段 0：环境前置与锁定接口契约
 
-拟新增以下接口；名称在开始编码时与 P2 / P4 对齐，类型定义放在 `src/sync/`，不新增跨窗口消息：
+#### 0.1 环境基线（编码前必须先完成）
 
-| 接口 | 调用方 | 约定 |
-| --- | --- | --- |
-| `launchWindow(mode, levelId)` | P4 | 单独打开或重开一个 mode，返回打开/被拦截结果 |
-| `startSync(mode, options)` | P4 GameViewport | 挂载时创建一个同步实例，返回下列句柄 |
-| `getWindows()` | P2 / P4 | 返回本窗口及有效远端窗口，供覆盖计算和缺失提示使用 |
-| `getInput()` | P2 | PRESENT 读取合并后的输入；远端窗口不执行物理更新 |
-| `publishSnapshot(snapshot)` | P2 PRESENT | 发布权威快照，其他模式调用应拒绝或忽略 |
-| `onSnapshot(snapshot)` | P2 / P4 | 创建实例时传入的回调，供 PAST / FUTURE 消费快照 |
-| `dispose()` | P4 cleanup | 停止 rAF、心跳和事件监听，释放输入并关闭 channel；可重复调用 |
+- 在项目根目录运行 `npm install` 安装依赖（目前 `node_modules` 尚未安装）。
+- 运行 `npm run build`（即 `tsc --noEmit && vite build`），确认 Phase 0 骨架零报错通过后再开始编码。
 
-需要与队友确认的具体行为：
+#### 0.2 完整对外接口清单
 
-1. 世界、窗口 bounds 和 overlap 都使用桌面 CSS 像素；Canvas 清晰度由 P2 处理 devicePixelRatio，避免坐标重复缩放。
-2. `levelId` 通过 URL 的 `levelId` 参数传入；P4 解析并交给 P2。首次加载由 PRESENT 初始化。显式选关使用现有 `LOAD_LEVEL`，重开 PAST / FUTURE 不触发选关或重置。
-3. `focusedAt` / `aliveAt` 是统一时基的毫秒；`worldTime` 和事件时间保持游戏模拟秒数。P1 不推进模拟时间。
-4. `InputState` 表示按键是否按住；P2 对 jump / restart 决定触发沿，不把持续为 true 的 R 当作每帧重置。左右同时按下时按无水平输入处理。
-5. P4 接入 `dispose()` 到 React effect cleanup；现有 StrictMode 下重复挂载不能产生双份循环。
-6. PopupHelpBanner 当前只有 onRetryAll；P4 需增加按 mode 单独打开的按钮和回调。PAST / FUTURE 等待首个 snapshot 时展示等待状态，不自行初始化游戏进度。
+保留已有导出不变：`getSyncTimestamp()`、`launchAllWindows(levelId, options?)`、`LaunchResult`、`getMyWindowBounds(mode, focusedAt)`、`SyncChannel`、`getOverlapRect(a, b)`、`resolveTimelineAt(desktopX, desktopY, windows)`。
+
+在 `src/sync/` 内新增并从 `src/sync/index.ts` 统一导出以下接口（类型全部留在 `src/sync/`，不修改 `src/shared/`）：
+
+```ts
+// windowManager.ts
+export interface LaunchOptions {
+  /** 已知在线的 mode（如来自 runtime.getWindows()），避免无句柄时误重载运行中的窗口 */
+  activeModes?: Iterable<TimelineMode>;
+  /** 为 true 时即使已存在也强制重新导航 */
+  forceReload?: boolean;
+}
+
+export interface ViewportCalibration {
+  offsetX: number;
+  offsetY: number;
+}
+
+export function buildWindowUrl(mode: TimelineMode, levelId?: string): string;
+export function launchWindow(mode: TimelineMode, levelId?: string, options?: LaunchOptions): boolean;
+export function launchAllWindows(levelId: string, options?: LaunchOptions): LaunchResult;
+export function setViewportCalibration(calibration: ViewportCalibration): void;
+export function getViewportCalibration(): ViewportCalibration;
+
+// runtime.ts
+export interface SyncTransport {
+  send(message: SyncMessage): void;
+  subscribe(handler: (message: SyncMessage) => void): () => void;
+  close(): void;
+}
+
+export interface StartSyncOptions {
+  onSnapshot?: (snapshot: WorldSnapshot) => void;
+  onLoadLevel?: (levelId: string) => void;
+  onResetLevel?: () => void;
+  /** 仅在在线窗口集合（上线/下线/失联）变化时低频触发，不在 60Hz 移动时触发 */
+  onWindowsChange?: (windows: Partial<Record<TimelineMode, WindowBounds>>) => void;
+  staleTimeoutMs?: number;      // 默认 3000
+  heartbeatIntervalMs?: number; // 默认 500
+  /** 可选传输注入，便于单测使用 mock channel */
+  createTransport?: () => SyncTransport;
+}
+
+export interface SyncDebugState {
+  mode: TimelineMode;
+  myBounds: WindowBounds;
+  windows: Partial<Record<TimelineMode, WindowBounds>>;
+  missingModes: TimelineMode[];
+  input: InputState;
+  lastSnapshotAt: number | null;
+}
+
+export interface SyncHandle {
+  getMyBounds(): WindowBounds;
+  getWindows(): Partial<Record<TimelineMode, WindowBounds>>;
+  getMissingModes(): TimelineMode[];
+  /** PRESENT 读取合并后的输入（含 jump / restart 1 帧边沿锁存）；远端窗口不执行物理更新 */
+  getInput(): InputState;
+  /** PRESENT 发布权威快照并缓存；非 PRESENT 调用直接忽略 */
+  publishSnapshot(snapshot: WorldSnapshot): void;
+  sendLoadLevel(levelId: string): void;
+  sendResetLevel(): void;
+  getDebugState(): SyncDebugState;
+  /** 停止 rAF、心跳和事件监听，清空本地按键并关闭 channel；幂等且不发 WINDOW_CLOSED */
+  dispose(): void;
+}
+
+export function startSync(mode: TimelineMode, options?: StartSyncOptions): SyncHandle;
+```
+
+#### 0.3 与队友对齐的具体行为约定
+
+1. **坐标基准**：世界、窗口 `bounds` 和 `overlap` 统一使用桌面 CSS 像素；Canvas 高分屏清晰度由 P2 处理 `devicePixelRatio`，避免坐标重复缩放。
+2. **`worldAnchor` 策略（联调确认项）**：建议由 P2 将 `WorldSnapshot.worldAnchor` 实时绑定到 `PRESENT` 当前的 `(viewportX, viewportY)`（而非仅锁定开局坐标），避免玩家误拖 `PRESENT` 窗口时把关卡拖出视口；`PAST`/`FUTURE` 仍按桌面绝对像素对齐。
+3. **URL 与关卡参数**：统一格式为 `/?mode=<past|present|future>&levelId=<levelId>`（如 `level-1`）。首次加载由 `PRESENT` 读取 `levelId` 初始化；显式选关通过现有 `LOAD_LEVEL` 消息触发；重开 `PAST` / `FUTURE` 不触发选关或重置。
+4. **时钟职责**：`focusedAt` / `aliveAt` 统一为 `getSyncTimestamp()` 毫秒；`worldTime` 和 `WorldEvent.at` 保持游戏模拟秒数。P1 不推进模拟时间。
+5. **输入语义**：`InputState` 表示当前帧动作状态；P1 在 `runtime.ts` 内完成“左右同时按下归一化为均 `false`”以及“`jump` / `restart` 1 帧边沿锁存（防止 `<16ms` 快按在两物理帧间漏按）”。P2 仍需对 `jump` / `restart` 做上升沿判定，不把持续为 `true` 的 `R` 当作每帧重置。
+6. **React StrictMode 兼容**：`src/main.tsx` 开启了 `<StrictMode>`。P4 将 `handle.dispose()` 接入 `useEffect` cleanup；`dispose()` 必须幂等且**不发送 `WINDOW_CLOSED`**（避免开发模式双挂载误报窗口关闭）。
+7. **P4 配套项**：`PopupHelpBanner` 需补充按 `mode` 单独打开的按钮和回调（调用 `launchWindow(mode, levelId, { activeModes })`）；`PAST` / `FUTURE` 收到首个 `WORLD_SNAPSHOT` 前展示等待状态，不自行初始化进度。
+
+---
 
 ### 阶段 1：窗口启动与重开
 
 修改 `src/sync/windowManager.ts`。
 
-- 使用固定 window name 区分 PRESENT / PAST / FUTURE；打开目标与页面保持相同 origin。
-- 按现有计划请求尺寸：PRESENT 720×480、PAST 340×340、FUTURE 340×380。以可用屏幕区域计算位置；空间不足时允许部分重叠，避免把窗口放到屏幕外。
-- 在按钮的同步点击处理里发起打开操作，不在第一次打开前 await。逐个记录返回结果，保留成功窗口，汇总被拦截的 mode 给 P4。
-- 为各窗口记录引用。重复点击启动只补齐缺失窗口，不重新导航正在运行的 PRESENT。选择另一关与重开窗口分开处理。
-- 单窗口重开也使用固定名称；从 PRESENT 重开和从 Hub 重试都需验证，避免产生第二个同 mode 窗口。
-- 一个按钮打开三窗口可能受到弹窗策略限制。按 mode 单独打开的备用入口属于 MVP 必需功能。[1]
+- **固定窗口名与尺寸**：
+  - 窗口名：`present -> 'chronoframe-present'`、`past -> 'chronoframe-past'`、`future -> 'chronoframe-future'`。
+  - 目标尺寸：`present: 720×480`、`past: 340×340`、`future: 340×380`。
+  - 打开 URL 与当前页面保持相同 `origin + pathname`，通过 `buildWindowUrl(mode, levelId)` 生成。
+- **屏幕安全排布 `computeWindowLayout(mode)`**：
+  - 使用 `screen.availLeft ?? 0`、`screen.availTop ?? 0`、`screen.availWidth`、`screen.availHeight` 计算初始位置：`present` 居中、`past` 偏左、`future` 偏右。
+  - 对 `left`/`top` 做边界 `clamp`，空间不足时允许轻微重叠，确保任何窗口都不会被放到屏幕外。
+- **打开顺序与同步调用**：
+  - `launchAllWindows` 严格按 **`['present', 'past', 'future']`** 顺序在点击回调内**同步**调用 `window.open`（禁止在调用前 `await`），确保 Chrome 拦截多弹窗时优先放行权威窗口 `present`。
+  - 逐个记录返回结果，汇总 `{ opened, blocked }` 返回给 P4。
+- **防误重载与跨上下文复用**：
+  - 模块内维护 `windowRefs: Partial<Record<TimelineMode, Window>>`。
+  - `launchWindow(mode, levelId, options)` 判定逻辑：
+    1. 若 `!options?.forceReload` 且 `windowRefs[mode]` 存在且 `!windowRefs[mode].closed` → 直接调用 `windowRefs[mode].focus()`，返回 `true`（**不重新导航**）；
+    2. 否则若 `!options?.forceReload` 且 `options?.activeModes` 包含 `mode` → 跳过 `window.open`，返回 `true`（避免 Hub 刷新或从 `PRESENT` 补开时，因本地无句柄而把正在运行的窗口重新导航重置）；
+    3. 否则同步执行 `window.open(url, WINDOW_NAMES[mode], features)`，若返回 `null` 返回 `false`，成功则保存引用并返回 `true`。
+- **单窗备用入口**：按 `mode` 单独打开属于 MVP 必需功能，以应对浏览器对单次点击多弹窗的策略限制。[1]
 
-验收：首次启动、部分拦截、全部拦截、连续点击、关闭后重开；每种情况下 opened / blocked 与实际结果一致，已有游戏状态不被无意重置。
+**验收**：首次启动、部分拦截（`present` 成功 + 其余拦截）、全部拦截、连续重复点击、传入 `activeModes` 时不重载运行中窗口、关闭单窗后重开；每种情况下 `opened` / `blocked` 与实际结果一致，已有游戏状态不被无意重置。
+
+---
 
 ### 阶段 2：桌面坐标与重叠归属
 
-修改 `windowManager.ts` 和 `overlap.ts`。
+修改 `src/sync/windowManager.ts` 和 `src/sync/overlap.ts`。
 
-- 保留浏览器边框与顶部栏偏移估算，在目标机器上用跨窗口网格或十字标记验证。记录标题栏、缩放或系统导致的偏差，必要时提供集中配置的校准偏移。
-- 在位置、尺寸或 focus 改变时更新 bounds；`focusedAt` 只在真实 focus 时更新，不能每次采样都更新。
-- 交集无面积时返回 null。点覆盖采用左/上包含、右/下不包含，避免公共边界重复归属。
-- `resolveTimelineAt()` 在覆盖该点的有效窗口中选择最大 `focusedAt`；无人覆盖时返回 present。时间相同使用固定次序打破平局，例如 future、past、present，避免遍历顺序影响结果。
-- 失联窗口由同步运行期剔除后再传给纯 overlap 函数，不在几何函数里读取当前时间。
-- 最近聚焦只是项目的层级近似。浏览器不提供这里所需的完整 OS 窗口遮挡状态；将置顶、拖动和重新打开纳入实机验收，不把它当成精确 OS Z-order。
-- 操作系统拖动标题栏期间不保证页面持续收到键盘事件；验收要求拖动结束后可正常恢复控制，不承诺原生拖动期间的连续输入。
+- **安全边框估算与可校准偏移**（`windowManager.ts`）：
+  - 计算 `rawBorderX = (window.outerWidth - window.innerWidth) / 2`：仅当 `window.outerWidth - window.innerWidth` 处于合理边框区间 `[0, 32]` 时采用 `rawBorderX`，否则（例如开发时停靠了侧边 DevTools 或异常缩放）回退 `borderX = 0`，防止 `viewportX` / `titleBarH` 错乱几百像素。
+  - `titleBarH = Math.max(0, window.outerHeight - window.innerHeight - borderX)`。
+  - 最终坐标叠加集中配置的 `ViewportCalibration`（默认 `{ offsetX: 0, offsetY: 0 }`），通过 `setViewportCalibration` / `getViewportCalibration` 暴露，方便不同系统实机微调。
+- **焦点时间戳初始化与更新**：
+  - 初始化 `focusedAt` 时使用 `document.hasFocus() ? getSyncTimestamp() : 0`（防止首开已聚焦窗口因不再触发 `focus` 而变成 `0`，同时防止后台静默打开/刷新的窗口误抢 Z-order）。
+  - 后续仅在真实 `window` `focus` 事件时更新 `focusedAt = getSyncTimestamp()`，不在普通 rAF 采样中修改。
+- **纯几何判定**（`overlap.ts`）：
+  - `getOverlapRect(a, b)`：交集无面积（`left >= right || top >= bottom`）时返回 `null`。
+  - 新增纯函数 `isPointInWindow(x, y, bounds)`：采用左/上包含、右/下不包含（`x >= viewportX && x < viewportX + width && y >= viewportY && y < viewportY + height`），避免公共边界重复归属。
+  - `resolveTimelineAt(desktopX, desktopY, windows)`：在覆盖该点的有效窗口中选择最大 `focusedAt`；无人覆盖时返回 `'present'`；`focusedAt` 相同时按固定优先级 **`future > past > present`** 打破平局，不受对象键顺序影响。
+  - 失联窗口由 `runtime.ts` 剔除后再传给纯几何函数，不在 `overlap.ts` 内读取当前时间。
+- **已知平台边界**：
+  - 最近聚焦是浏览器内可得的 Z-order 近似；验收时不要将 `PAST`/`FUTURE` 完全盖死或最小化 `PRESENT`，避免 Chrome 对 `PRESENT` 触发后台遮挡节流。
+  - 原生拖动系统标题栏期间浏览器不保证持续派发键盘事件；验收要求拖动结束后可立即恢复控制。
 
-验收：两个/三个窗口重叠、完全包含、仅边缘接触、点位于边界、无窗口覆盖、聚焦顺序改变。基准显示配置下，跨窗口参考点以约 1 个 CSS 像素内的误差为目标；若达不到，先解决对齐再接物理。
+**验收**：双窗/三窗重叠、完全包含、仅贴边接触、点在四条边界上、无窗口覆盖、聚焦切换与 `focusedAt` 平局；基准显示配置下，跨窗口参考点对齐误差控制在约 1 个 CSS 像素内（并确认停靠 DevTools 不导致坐标爆炸；联调建议独立窗口打开 DevTools）。
 
-### 阶段 3：窗口同步与状态生命周期
+---
 
-保留 `channel.ts` 作为消息封装，新增 `src/sync/runtime.ts` 管理状态及生命周期。
+### 阶段 3：键盘输入
 
-- 创建时先订阅，再发送自身 bounds；自己发送的消息不会回到同一个 BroadcastChannel 对象，因此本地窗口和本地输入要直接更新本地状态。[2]
-- 可见窗口用 rAF 采样位置，按约 60 Hz 上限合并变化，避免高刷新率屏幕无谓增加广播量。比较位置、尺寸、聚焦时间时排除 aliveAt，避免把心跳变化当成移动。
-- 独立心跳定时器目标为 500ms，并在 focus / resize / 恢复可见时立即公告。后台 rAF 会暂停，定时器也可能延迟，不能保证固定发送周期或零延迟。[3]
-- 维护每个 mode 的最新 bounds 和本地接收时间。先用 3 秒未更新作为“暂时失联”的可调阈值，剔除该窗口的覆盖和输入；新消息到达立即恢复，不把超时直接当作永久关闭。
-- pagehide 时尽力发送 `WINDOW_CLOSED`，同时保留心跳超时兜底。先清空按键再释放资源。
-- PRESENT 退出后，PAST / FUTURE 暂停并提示重开 PRESENT；MVP 不选举新的游戏权威。重开 PRESENT 可以重新开始本关，需在 UI 明示。
-- 接受 `WORLD_SNAPSHOT` 时只消费状态，不反向转发。PRESENT 持续发布最新快照；暂停/通关后也低频发送，确保迟开或刷新的窗口能收到状态。新窗口出现时可主动补发最近快照，不新增握手消息。
-- 快照由 P2 生成；P1 只负责传输、缓存和通知。P4 的选关/重置消息由 PRESENT 交给引擎执行，再广播结果。
-- 清理函数取消 rAF、定时器、订阅和 DOM 监听；HMR、StrictMode 或重复 dispose 不应残留运行实例。
+新增 `src/sync/input.ts`，由 `runtime.ts` 接入。
 
-验收：移动窗口后其他窗口收到新位置；不移动时保持心跳；晚打开/刷新窗口能收到快照；关闭和暂时失联时无幽灵覆盖；恢复后重新参与；组件重挂载不重复处理消息。
+- **纯函数映射与合并**：
+  - 导出 `EMPTY_INPUT: Readonly<InputState>`（四项全 `false`）。
+  - `codesToInputState(pressedCodes: ReadonlySet<string>): InputState`：使用 `KeyboardEvent.code` 映射物理键：`KeyA`/`ArrowLeft` → `left`、`KeyD`/`ArrowRight` → `right`、`KeyW`/`ArrowUp`/`Space` → `jump`、`KeyR` → `restart`（不为 `KeyS` 添加未定义动作）。同一动作绑定多个键时，松开其一不误清仍按住的另一键。
+  - `mergeInputStates(sources: Iterable<InputState>): InputState`：按来源做逻辑 OR 合并，并对水平方向做互斥归一化（`rawLeft && rawRight` 时输出 `left: false, right: false`）。
+  - 导出 `isInputStateEqual(a, b): boolean`。
+- **DOM 键盘采集器 `createKeyboardTracker(onChange)`**：
+  - 监听 `window` 的 `keydown`、`keyup`、`blur` 和 `document` 的 `visibilitychange`。
+  - 忽略 `event.isComposing`、带 `ctrlKey || metaKey || altKey` 的系统/浏览器快捷键（防止 `Cmd+R` / `Cmd+W` 误触游戏操作），以及事件目标位于 `INPUT`、`TEXTAREA`、`SELECT` 或 `isContentEditable` 元素内时的按键。
+  - 仅对受控游戏按键调用 `event.preventDefault()` 阻止页面滚动。
+  - 忽略 `event.repeat` 以及未引起 `InputState` 实质变化的状态，仅在状态变化时触发 `onChange`。
+  - `blur`、`document.hidden`、显式 `clear()` 和 `dispose()` 时清空 `pressedCodes`；若清空前非空，则触发一次 `onChange(EMPTY_INPUT)`。
+- **1 帧边沿锁存（在 `runtime.ts` 汇总侧实现）**：
+  - 任意来源的 `jump` 或 `restart` 从 `false -> true` 跳变时，置位内部锁存标志 `latchedJump` / `latchedRestart`；
+  - `PRESENT` 调用 `getInput()` 时返回 `{ left, right, jump: held.jump || latchedJump, restart: held.restart || latchedRestart }`，随后清零锁存标志，彻底避免 `<16ms` 快按在同一物理帧内 `down → up` 导致漏跳或漏重置。
 
-### 阶段 4：键盘输入
+**验收**：三窗各自聚焦均可控；按住方向键切焦点后再松开不卡键；失焦、隐藏、关闭、重开后输入归零；双键同动作松其一不中断；左右同时按归零；输入法/输入框/`Cmd+R` 不误触；极快点按 `Space`/`R` 稳定被单帧读到一次；一次按 `R` 不会连续触发重置。
 
-新增 `src/sync/input.ts`，由 runtime 接入。
+---
 
-- 使用 KeyboardEvent.code 记录按住的物理键集合，再映射到 InputState：A/Left 向左，D/Right 向右，W/Up/Space 跳跃，R 重置。现有协议没有向下动作，不自行给 S 添加机制。
-- 只有输入状态发生改变时广播；忽略 keydown 自动重复造成的重复状态。同一动作绑定多个键时，释放其中一个不能误清空仍按住的另一个。
-- PRESENT 同时使用本地输入与 PAST / FUTURE 转发输入，按 source 保存，避免收到一个窗口的释放事件就清掉其他来源的有效按键。
-- blur、隐藏、pagehide、dispose 都清空本地按键并尽力广播全 false；远端窗口关闭或过期时清空对应来源。重新聚焦时从空状态重新接受按键。
-- 只对游戏控制键阻止默认滚动；输入框、文本域、可编辑内容和带 Ctrl/Meta/Alt 的浏览器快捷键不拦截。
-- 当前 MVP 使用现有 INPUT_STATE；快速按下再松开的 jump / restart 是否需要由引擎暂存触发沿，阶段 0 与 P2 明确，避免两条消息落在同一物理帧内造成漏按。
+### 阶段 4：窗口同步与状态生命周期
 
-验收：每个窗口单独聚焦均能控制；按住移动后切换窗口再松开不会卡住；隐藏、关闭、重开后输入归零；组合键不互相覆盖；点击输入框不移动角色；一次按 R 仅触发一次重置。
+保留 `src/sync/channel.ts` 作为底层消息封装，新增 `src/sync/runtime.ts` 实现 `startSync(mode, options)`。
 
-### 阶段 5：可视调试、联调与交付
+- **初始化顺序**：
+  - 创建通道（默认 `new SyncChannel()`，支持 `options.createTransport` 注入 mock）→ 先注册 `subscribe` → 初始化 `focusedAt = document.hasFocus() ? getSyncTimestamp() : 0` → 采样并写入本地 bounds → 立刻广播 `WINDOW_BOUNDS`。
+  - 因为 `BroadcastChannel` 不会把消息回传给同一个发送实例 [2]，本地 bounds、本地输入以及本窗在 `PRESENT` 下触发的 `sendLoadLevel` / `sendResetLevel` 都必须同步更新本地状态或直接触发本地回调。
+- **60Hz 节流与终帧保真**：
+  - 可见窗口用 `requestAnimationFrame` 采样 `getMyWindowBounds(mode, focusedAt)`。
+  - 编写 `hasBoundsChanged(a, b)` 对比 `viewportX`、`viewportY`、`width`、`height`、`focusedAt`（**显式排除 `aliveAt`**）。
+  - **关键规则**：始终拿当前采样值与 **`lastSentBounds`（上一次实际广播出去的值）** 对比，而不是与上一帧采样值对比；当有变化且 `now - lastSentAt >= 16` 时立刻发送并更新 `lastSentBounds` / `lastSentAt`，确保高刷屏（120Hz）拖拽停止的最后一帧绝不被吞掉。
+  - 在 `focus`、`resize`、`visibilitychange`（恢复可见）事件发生时立刻强制广播一次最新 `WINDOW_BOUNDS`。
+- **心跳、存活判定与低频变更通知**：
+  - 独立 `setInterval`（默认 `500ms`）：刷新 `aliveAt` 广播 `WINDOW_BOUNDS`，并扫描所有远端 peer 的本地接收时间戳 `lastSeenLocalAt`（用 `getSyncTimestamp()` 记录）；超过 `staleTimeoutMs`（默认 `3000ms`）未更新的 peer 判定为“暂时失联”，从活跃窗口表和 `inputBySource` 中剔除。后台标签 rAF 会暂停、定时器可能延迟 [3]，收到新消息时立即恢复，不把超时视为永久关闭。
+  - 仅当活跃窗口集合的成员（online modes）发生变化时触发 `onWindowsChange(getWindows())`，不在每帧位置移动时触发。
+- **权威快照分发与晚到窗口补发**：
+  - `publishSnapshot(snapshot)`：非 `present` 直接忽略；`present` 缓存 `lastSnapshot`、记录 `lastSnapshotSentAt` 并广播 `WORLD_SNAPSHOT`。
+  - 当 `present` 收到一个原本不在线（新打开或刚恢复）的远端窗口发来的 `WINDOW_BOUNDS` 且 `lastSnapshot !== null` 时，立刻补发一次 `WORLD_SNAPSHOT`（无需新增握手协议）。
+  - 在 `present` 的 500ms 心跳中，若 `lastSnapshot !== null` 且距上次发送已超过 `500ms`（如暂停/通关画面静止），自动低频补发一次。
+  - `past` / `future` 收到 `WORLD_SNAPSHOT` 后仅回调 `onSnapshot` 并记录 `lastSnapshotAt`，绝不反向转发。
+- **控制消息**：
+  - `sendLoadLevel(levelId)` / `sendResetLevel()` 广播对应 `LOAD_LEVEL` / `RESET_LEVEL`；若当前窗口本身是 `present`，同时直接触发本地 `onLoadLevel` / `onResetLevel`。
+  - 收到远端 `LOAD_LEVEL` / `RESET_LEVEL` 时触发对应回调。
+- **退出与 StrictMode 安全清理**：
+  - 监听 `window` 的 `pagehide`：先清空并尽力广播 `EMPTY_INPUT`（非 `present`），再尽力发送 `{ type: 'WINDOW_CLOSED', mode }`，最后调用 `dispose()`。
+  - `dispose()` 幂等：取消 rAF、清除心跳定时器、移除全部 window/document 监听、销毁键盘 tracker（若有未释放键则尽力广播一次 `EMPTY_INPUT`）、退订并关闭 channel；**绝不在 `dispose()` 中发送 `WINDOW_CLOSED`**。
+  - `PRESENT` 退出后，`PAST` / `FUTURE` 通过 `onWindowsChange` / `getMissingModes()` 感知并提示用户重开 `PRESENT`；MVP 不做主节点选举。
 
-- 在 `src/sync/` 下提供开发用调试信息及接入示例，由 P4 接入临时调试入口：显示 mode、视口原点、focusedAt、存活状态、输入和一个固定桌面参考点。
-- 先用伪 WorldSnapshot 验证跨窗口对齐和传输，使 P1 开发不等待 P2 完成物理引擎。
-- 随后由 P4 在 GameViewport 挂载/卸载 runtime；P2 每个固定物理步读取窗口和输入，并发布结果快照。
-- 纯逻辑回归重点覆盖不同时间原点、矩形边界、聚焦并列、输入映射和失联清理；不为简单封装增加无意义测试。优先复用项目测试工具，新增依赖或 package 脚本先与团队协调。
-- 最终运行 `npm run build`；真实 Chrome 验证弹窗、拖动对齐、焦点切换、关闭重开和完整 Level 1。macOS 由本机验证，Windows 与持有该设备的队友协作验证，未测项明确标记。
+**验收**：移动窗口后对端及时同步且停手终帧精确；静止时维持 500ms 心跳；晚开或刷新子窗 1 秒内收到快照；关闭和 3 秒失联后无幽灵覆盖、无残留按键；恢复后立刻重新参与；React StrictMode 双挂载不产生双份循环且不误发 `WINDOW_CLOSED`。
 
-交付时提供：导出接口清单、P4 接入示例、P2 输入/快照约定、实际验证结果和已知浏览器限制。
+---
+
+### 阶段 5：调试、自动化验证与联调交付
+
+1. **调试辅助与统一入口**：
+   - 新增 `src/sync/debug.ts`（定义 `SyncDebugState` 类型与格式化辅助，供 P4 接入开发浮层显示 mode、视口原点、focusedAt、在线/缺失状态、输入和快照状态）。
+   - 新增 `src/sync/index.ts` 统一导出 P1 全部公共 API。
+2. **自动化回归测试（零新增依赖）**：
+   - 本机环境为 Node 23，装完项目依赖后可复用 Vite 自带的 `esbuild` 将测试脚本打包到 `/tmp` 并用 Node 原生 `node --test` 执行，无需改动 `package.json` 依赖。
+   - 测试用例放在 `tests/sync.test.ts`（或确保不污染生产 bundle 且 `npm run build` 零报错），覆盖以下核心回归点：
+     1. `overlap`：部分重叠、完全包含、贴边返回 `null`、四边左闭右开、`focusedAt` 高者胜出、平局按 `future > past > present`、无覆盖默认 `present`。
+     2. `input`：多键同动作松其一不丢失、左右互斥归零、多来源独立释放不互清、`isInputStateEqual`。
+     3. `windowManager`：`launchAllWindows` 按 `present → past → future` 顺序、部分/全部拦截统计、`activeModes` 在线时不重复 `window.open`、停靠 DevTools 时 `borderX` 钳制与校准偏移生效。
+     4. `runtime`（注入 mock `SyncTransport`）：先订阅后广播、StrictMode 双挂载不发 `WINDOW_CLOSED`、`pagehide` 发 `WINDOW_CLOSED`、60Hz 节流不吞停手终帧、3s 失联剔除覆盖与输入、新消息恢复、新 peer 上线自动收到 `PRESENT` 补发快照、同帧快按 `jump`/`restart` 边沿锁存生效、本地 `sendLoadLevel`/`sendResetLevel` 回环触发。
+3. **构建与实机验收**：
+   - 运行 `npm run build` 必须 0 错误通过。
+   - 在真实 Chrome（macOS 本机验证，Windows 与队友协作验证，未测项明确记录）完成联调验收：一键开三窗与弹窗拦截单窗补开、拖动对齐（参考点误差约 1px 内）、焦点切换不断控、关闭与重开恢复、完整走通 Level 1。
+
+#### P2 / P4 最小接入参考
+
+```ts
+// P4: GameViewport.tsx useEffect 示例
+const sync = startSync(mode, {
+  onSnapshot: (snap) => { latestSnapshotRef.current = snap; },
+  onLoadLevel: (id) => { if (mode === 'present') engine.loadLevel(id); },
+  onResetLevel: () => { if (mode === 'present') engine.resetLevel(); },
+  onWindowsChange: (wins) => { setActiveModes(Object.keys(wins) as TimelineMode[]); },
+});
+return () => sync.dispose();
+
+// P2: PRESENT 固定物理步示例
+const windows = sync.getWindows();
+const input = sync.getInput();
+snapshot = stepPhysics(snapshot, level, input, windows, FIXED_DT);
+sync.publishSnapshot(snapshot);
+renderFrame(ctx, mode, level, snapshot, sync.getMyBounds());
+```
+
+---
 
 ## 提交与团队合并
 
-建议后续提交顺序：
+建议后续提交顺序（与实施阶段对齐）：
 
 1. `feat(sync): launch and reopen timeline windows`
 2. `feat(sync): resolve desktop overlap ownership`
-3. `feat(sync): track peers and distribute snapshots`
-4. `feat(sync): forward and clear cross-window input`
+3. `feat(sync): forward and clear cross-window input`
+4. `feat(sync): track peers and distribute snapshots`
 5. `test(sync): verify lifecycle and integration behavior`
 
-个人分支最终按团队约定向 main 发起 PR，或先合入团队的 feat/sync；不要直接覆盖共享分支。此分支已经包含 c52bf69，合并时可正常复用该修复。
+个人分支最终按团队约定向 `main` 发起 PR，或先合入团队的 `feat/sync`；不要直接覆盖共享分支。此分支已经包含 `c52bf69`，合并时可正常复用该修复。
 
 ## 当前环境限制与后续范围
 
-- 上一次 `npm run build` 因未安装 tsc 未能运行；安装依赖与 Git push 分别遇到 npm / GitHub 域名解析失败。编码前先确认本机可安装依赖，不能把现有针对时钟的回归检查等同于完整构建成功。
-- 固定 channel 名和仅 mode 标识意味着 MVP 面向单场游戏。多个独立游戏会话、窗口实例 ID、精确故障检测和自动接管属于后续协议扩展，不在本轮引入。
+- 当前本地仓库尚未安装 `node_modules`，编码前须先确认本机网络可完成 `npm install` 并跑通 `npm run build`；不能把纯单测结果等同于完整 TypeScript + Vite 构建通过。
+- 固定 channel 名和仅 `mode` 标识意味着 MVP 面向单场游戏。多个独立游戏会话、窗口实例 ID、精确故障检测和自动接管属于后续协议扩展，不在本轮引入。
 - 不在本轮实现关卡、物理、故事视频、AWS 部署或跨设备同步。
 
 ## 浏览器行为参考
@@ -156,3 +304,9 @@
 2. [MDN：BroadcastChannel 消息与发送者行为](https://developer.mozilla.org/en-US/docs/Web/API/BroadcastChannel)
 3. [MDN：页面可见性与后台节流](https://developer.mozilla.org/en-US/docs/Web/API/Page_Visibility_API)
 4. [MDN：performance.timeOrigin 与跨上下文时间戳](https://developer.mozilla.org/en-US/docs/Web/API/Performance/timeOrigin)
+
+## 执行记录（Milestone 1 / P1）
+
+- 本轮范围：团队 Milestone 1 的 P1 多窗口与同步部分，按本文阶段 0 → 5 实施。
+- 阶段 0 已完成：用户在本机安装依赖后，Agent 复查 `npm run build` 成功（TypeScript + Vite 6.4.6）；采用本文冻结接口，不修改共享协议或其他人员目录。
+- 开始实施时本文已有用户更新的执行规格；保留这些更新，并随首个功能提交记录。
