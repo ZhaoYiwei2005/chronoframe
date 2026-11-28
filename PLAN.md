@@ -62,6 +62,7 @@ chronoframe/
     │   └── protocol.ts               # BroadcastChannel message union types + constants
     │
     ├── sync/                         # [P1] Multi-window launching, bounds & overlap math
+    │   ├── clock.ts                  # Shared-origin timestamps for cross-window focus & heartbeats
     │   ├── windowManager.ts          # launchAllWindows(), popup-block detector, title-bar offset
     │   ├── channel.ts                # BroadcastChannel wrapper (publish/subscribe + key forwarding)
     │   └── overlap.ts                # 2D box intersection + Z-order resolveTimelineAt(x, y)
@@ -184,8 +185,8 @@ export interface WindowBounds {
   viewportY: number; // screenY + title bar height
   width: number;     // innerWidth
   height: number;    // innerHeight
-  focusedAt: number; // performance.now() on focus (highest = topmost)
-  aliveAt: number;   // heartbeat timestamp
+  focusedAt: number; // getSyncTimestamp() on focus; shared-origin ms (highest = topmost)
+  aliveAt: number;   // getSyncTimestamp() heartbeat; same shared-origin ms as focusedAt
 }
 
 export interface InputState {
@@ -213,6 +214,14 @@ export type SyncMessage =
   | { type: 'LOAD_LEVEL'; levelId: string }
   | { type: 'RESET_LEVEL' };
 ```
+
+For window focus and heartbeat timestamps, use `getSyncTimestamp()` from
+`src/sync/clock.ts` (`performance.timeOrigin + performance.now()`, milliseconds).
+Raw `performance.now()` values have different origins in different windows and
+must not be compared across windows. Capture `focusedAt` on focus and retain it
+between bounds polls; refresh only `aliveAt` on each heartbeat. Use the same clock
+when checking heartbeat age. This does not change `worldTime` or event times,
+which remain simulation seconds controlled by PRESENT.
 
 ---
 

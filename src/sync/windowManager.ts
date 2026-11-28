@@ -6,6 +6,7 @@
 
 import { TimelineMode } from '../shared/types';
 import { WindowBounds } from '../shared/protocol';
+import { getSyncTimestamp } from './clock';
 
 export interface LaunchResult {
   opened: TimelineMode[];
@@ -17,6 +18,9 @@ export function launchAllWindows(_levelId: string): LaunchResult {
   return { opened: [], blocked: [] };
 }
 
+/**
+ * Pass focusedAt captured with getSyncTimestamp() on focus, retaining it between polls.
+ */
 export function getMyWindowBounds(mode: TimelineMode, focusedAt: number): WindowBounds {
   const borderX = Math.max(0, (window.outerWidth - window.innerWidth) / 2);
   const titleBarH = Math.max(0, window.outerHeight - window.innerHeight - borderX);
@@ -27,6 +31,6 @@ export function getMyWindowBounds(mode: TimelineMode, focusedAt: number): Window
     width: window.innerWidth,
     height: window.innerHeight,
     focusedAt,
-    aliveAt: performance.now(),
+    aliveAt: getSyncTimestamp(),
   };
 }
