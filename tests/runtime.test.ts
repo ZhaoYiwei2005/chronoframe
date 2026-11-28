@@ -459,4 +459,30 @@ describe('sync runtime', { concurrency: false }, () => {
     assert.equal(browser.window.listenerCount(), 0);
     assert.equal(browser.document.listenerCount(), 0);
   });
+
+  test('losing document focus without a blur event clears held local input on the next frame', () => {
+    const handle = start();
+    browser.key('keydown', 'KeyD');
+    assert.equal(handle.getInput().right, true);
+    browser.focused = false;
+    browser.frameAt(16);
+    assert.equal(handle.getInput().right, false);
+  });
+
+  test('focus switching clears stale held directional input from the unfocused peer', () => {
+    const handle = start();
+    online('past', { focusedAt: 50 });
+    remoteInput('past', { right: true });
+    assert.equal(handle.getInput().right, true);
+
+    // PRESENT receives focus while PAST missed sending its blur empty input
+    browser.window.dispatchEvent(new Event('focus'));
+    assert.equal(handle.getInput().right, false);
+
+    // FUTURE takes focus while PAST still had held input
+    remoteInput('past', { left: true });
+    assert.equal(handle.getInput().left, true);
+    online('future', { focusedAt: 200 });
+    assert.equal(handle.getInput().left, false);
+  });
 });

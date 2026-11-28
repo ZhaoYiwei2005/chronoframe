@@ -171,9 +171,18 @@ export function startSync(mode: TimelineMode, options: StartSyncOptions = {}): S
       case 'WINDOW_BOUNDS': {
         if (!validBounds(message.payload) || message.payload.mode === mode) return;
         const peer = message.payload.mode;
+        const prevPeerFocusedAt = windows[peer]?.focusedAt ?? 0;
         const wasOnline = !!windows[peer];
         windows[peer] = { ...message.payload };
         lastSeenLocalAt.set(peer, getSyncTimestamp());
+        if (mode === 'present' && message.payload.focusedAt > prevPeerFocusedAt) {
+          if (!targetDocument.hasFocus()) clearLocalInput();
+          for (const other of MODES) {
+            if (other !== mode && other !== peer && inputBySource.has(other)) {
+              inputBySource.set(other, { ...EMPTY_INPUT });
+            }
+          }
+        }
         if (!wasOnline) {
           notifyWindows();
           sendCachedSnapshot();
@@ -204,12 +213,14 @@ export function startSync(mode: TimelineMode, options: StartSyncOptions = {}): S
 
   function tick() {
     if (disposed) return;
+    if (!targetDocument.hasFocus()) clearLocalInput();
     if (!targetDocument.hidden) sendBounds(false);
     if (!disposed) frameId = targetWindow.requestAnimationFrame(tick);
   }
 
   function heartbeat() {
     if (disposed) return;
+    if (!targetDocument.hasFocus()) clearLocalInput();
     sendBounds(true);
     const now = getSyncTimestamp();
     let membershipChanged = false;
@@ -223,6 +234,13 @@ export function startSync(mode: TimelineMode, options: StartSyncOptions = {}): S
   function onFocus() {
     if (disposed) return;
     focusedAt = getSyncTimestamp();
+    if (mode === 'present') {
+      for (const peer of MODES) {
+        if (peer !== mode && inputBySource.has(peer)) {
+          inputBySource.set(peer, { ...EMPTY_INPUT });
+        }
+      }
+    }
     sendBounds(true);
   }
 
