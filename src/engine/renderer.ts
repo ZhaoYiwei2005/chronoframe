@@ -381,27 +381,44 @@ function drawGates(
 function drawLasers(
   ctx: CanvasRenderingContext2D,
   lasers: EvaluatedLaser[],
+  mode: TimelineMode,
   worldTime: number,
   palette: TimelinePalette
 ): void {
   ctx.save();
   for (const laser of lasers) {
     const bottomY = laser.y + laser.height;
+    const isFutureLaser = Boolean(laser.futureOnly);
+    const housingStroke = isFutureLaser ? '#7c3aed' : palette.accent;
+    const beamGlow = isFutureLaser ? 'rgba(124, 58, 237, 0.72)' : palette.laserGlow;
+    const beamCore = isFutureLaser ? '#faf5ff' : palette.laserCore;
 
     // Ceiling emitter housing
-    ctx.fillStyle = '#1e293b';
+    ctx.fillStyle = isFutureLaser ? '#2e1065' : '#1e293b';
     ctx.fillRect(laser.x - 12, laser.y - 8, 24, 10);
-    ctx.strokeStyle = palette.accent;
+    ctx.strokeStyle = housingStroke;
     ctx.lineWidth = 1.5;
     ctx.strokeRect(laser.x - 12, laser.y - 8, 24, 10);
 
     // Emitter lens LED
     const ledColor =
-      laser.state === 'firing' ? '#f43f5e' : laser.state === 'warning' ? '#fbbf24' : '#475569';
+      laser.state === 'firing'
+        ? isFutureLaser
+          ? '#a855f7'
+          : '#f43f5e'
+        : laser.state === 'warning'
+          ? '#fbbf24'
+          : '#475569';
     ctx.fillStyle = ledColor;
     ctx.beginPath();
     ctx.arc(laser.x, laser.y + 3, 4, 0, Math.PI * 2);
     ctx.fill();
+
+    if (isFutureLaser && mode !== 'future') {
+      drawPillBadge(ctx, laser.x, laser.y - 12, 'USE FUTURE', '#7c3aed');
+    } else if (isFutureLaser && mode === 'future' && laser.state === 'idle') {
+      drawPillBadge(ctx, laser.x, laser.y - 12, 'SYNCED +2.0s', '#7c3aed');
+    }
 
     if (laser.state === 'warning') {
       const pulse = 0.5 + 0.5 * Math.abs(Math.sin(worldTime * (6 + 10 * laser.warningIntensity)));
@@ -428,19 +445,19 @@ function drawLasers(
       ctx.fillText(`! ${laser.timeUntilFire.toFixed(1)}s`, laser.x, laser.y - 14);
     } else if (laser.state === 'firing') {
       // Outer neon glow beam
-      ctx.shadowColor = palette.laserGlow;
+      ctx.shadowColor = beamGlow;
       ctx.shadowBlur = 18;
-      ctx.fillStyle = palette.laserGlow;
+      ctx.fillStyle = beamGlow;
       ctx.fillRect(laser.x - 6, laser.y + 4, 12, laser.height - 4);
 
       // White-hot inner core
       ctx.shadowBlur = 0;
-      ctx.fillStyle = palette.laserCore;
+      ctx.fillStyle = beamCore;
       ctx.fillRect(laser.x - 2, laser.y + 4, 4, laser.height - 4);
 
       // Floor spark flare
       const flareR = 6 + Math.sin(worldTime * 40) * 2;
-      ctx.fillStyle = palette.laserCore;
+      ctx.fillStyle = beamCore;
       ctx.beginPath();
       ctx.arc(laser.x, bottomY - 2, flareR, Math.PI, 0);
       ctx.fill();
@@ -656,7 +673,7 @@ export function renderFrame(
 
   const palette = PALETTES[mode];
   const localT = snapshot.worldTime + TIMELINE_OFFSET_SEC[mode];
-  const world: EvaluatedWorld = evaluateWorld(level, localT, snapshot.eventLog);
+  const world: EvaluatedWorld = evaluateWorld(level, localT, snapshot.eventLog, mode);
 
   // Fill background
   const bgGrad = ctx.createLinearGradient(0, 0, 0, viewH);
@@ -683,7 +700,7 @@ export function renderFrame(
   drawBridges(ctx, world.bridges, snapshot.worldTime, palette);
   drawLevers(ctx, world.levers);
   drawGates(ctx, world.gates, mode, palette);
-  drawLasers(ctx, world.lasers, snapshot.worldTime, palette);
+  drawLasers(ctx, world.lasers, mode, snapshot.worldTime, palette);
   drawPortal(ctx, level.portal, snapshot.worldTime);
   drawEcho(ctx, snapshot.echo, snapshot.worldTime);
 

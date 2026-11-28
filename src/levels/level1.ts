@@ -1,6 +1,6 @@
 /**
  * [Person 3 — feat/levels]
- * Level 1: "Broken Bridge" + 6 interactive tutorial triggers.
+ * Level 1: "Broken Bridge" + interactive tutorial triggers.
  */
 
 import { LevelConfig } from '../shared/types';
@@ -25,8 +25,8 @@ export const level1: LevelConfig = {
   brittleBridges: [
     { id: 'bridge-1', x: 190, y: 320, w: 200, h: 16, crumbleDelay: 0.35 },
   ],
-  levers: [{ id: 'lever-1', x: 435, y: 312, targetGateId: 'gate-1' }],
-  gates: [{ id: 'gate-1', x: 525, y: 225, w: 22, h: 95, chargeDuration: 2.0 }],
+  levers: [],
+  gates: [],
   lasers: [
     {
       id: 'laser-1',
@@ -34,17 +34,18 @@ export const level1: LevelConfig = {
       y: 110,
       height: 210,
       period: 6.0,
-      fireDuration: 4.8,
-      phaseOffset: 4.8,
+      fireDuration: 4.5,
+      phaseOffset: 4.5,
     },
     {
       id: 'laser-2',
-      x: 553,
+      x: 530,
       y: 110,
       height: 210,
       period: 6.0,
-      fireDuration: 4.8,
-      phaseOffset: 2.8,
+      fireDuration: 4.5,
+      phaseOffset: 2.5,
+      futureOnly: true,
     },
   ],
   tutorialSteps: [
@@ -68,13 +69,15 @@ export const level1: LevelConfig = {
     {
       id: 'tut-4',
       trigger: 'CROSSED_PIT',
-      message: 'Great! Walk onto the red lever to charge the locked gate (takes 2.0s).',
+      message:
+        'Great! Drag violet FUTURE.exe (+2.0s) over the violet laser (keep the left laser in PRESENT).',
+      highlightWindow: 'future',
     },
     {
       id: 'tut-5',
-      trigger: 'LEVER_PULLED',
+      trigger: 'FUTURE_OVER_GATE',
       message:
-        'Drag FUTURE.exe (+2.0s) over the gate & right laser (keep the left laser in PRESENT), then jump the gap when both lasers turn off!',
+        'Synced! Watch the dashed laser warning — jump the gap as soon as both lasers turn off!',
       highlightWindow: 'future',
     },
     {
