@@ -14,6 +14,7 @@ export const level2: LevelConfig = {
   worldHeight: 480,
   spawn: { x: 10, y: 280 },
   portal: { x: 670, y: 242, w: 36, h: 78 },
+  portalExpireSec: 4.8,
   windows: {
     present: { offsetSec: 0.0, width: 720, height: 480 },
     past: { offsetSec: -3.0, width: 260, height: 260 },

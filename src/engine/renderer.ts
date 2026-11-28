@@ -19,6 +19,7 @@ import {
   EvaluatedBridge,
   EvaluatedGate,
   EvaluatedLaser,
+  EvaluatedLaserSequence,
   EvaluatedLever,
   EvaluatedMovingPlatform,
   EvaluatedQuantumHazard,
@@ -32,14 +33,17 @@ function drawPillBadge(
   bottomY: number,
   text: string,
   accentColor: string,
-  progress?: number
+  progress?: number,
+  compact = false
 ): void {
   ctx.save();
-  ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.font = compact
+    ? 'bold 9px ui-monospace, SFMono-Regular, Menlo, monospace'
+    : 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace';
   const textW = ctx.measureText(text).width;
-  const padX = 8;
-  const boxW = Math.max(64, textW + padX * 2);
-  const boxH = progress !== undefined ? 24 : 18;
+  const padX = compact ? 5 : 8;
+  const boxW = Math.max(compact ? 48 : 64, textW + padX * 2);
+  const boxH = progress !== undefined ? (compact ? 21 : 24) : 18;
   const x = centerX - boxW / 2;
   const y = bottomY - boxH;
 
@@ -54,12 +58,12 @@ function drawPillBadge(
   ctx.fillStyle = '#0f172a';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, centerX, y + 9);
+  ctx.fillText(text, centerX, y + (compact ? 8 : 9));
 
   if (progress !== undefined) {
-    const barX = x + 6;
-    const barY = y + 17;
-    const barW = boxW - 12;
+    const barX = x + (compact ? 5 : 6);
+    const barY = y + (compact ? 15 : 17);
+    const barW = boxW - (compact ? 10 : 12);
     const clamped = Math.max(0, Math.min(1, progress));
     ctx.fillStyle = 'rgba(15, 23, 42, 0.12)';
     ctx.fillRect(barX, barY, barW, 3);
@@ -480,6 +484,33 @@ function drawLasers(
     ctx.arc(laser.x, laser.y + 3, 4, 0, Math.PI * 2);
     ctx.fill();
 
+    // Always render countdown timer above emitter matching current laser state (ON/OFF remaining)
+    if (laser.state === 'firing') {
+      const onRemaining = Math.max(0, laser.fireDuration * (1 - laser.fireProgress));
+      drawPillBadge(
+        ctx,
+        laser.x,
+        laser.y - 12,
+        `ON ${onRemaining.toFixed(1)}s`,
+        '#e11d48',
+        Math.max(0, Math.min(1, 1 - laser.fireProgress)),
+        true
+      );
+    } else {
+      const offDuration = Math.max(0.01, laser.period - laser.fireDuration);
+      const ratio = Math.max(0, Math.min(1, laser.timeUntilFire / offDuration));
+      const badgeColor = laser.state === 'warning' ? '#d97706' : '#64748b';
+      drawPillBadge(
+        ctx,
+        laser.x,
+        laser.y - 12,
+        `OFF ${laser.timeUntilFire.toFixed(1)}s`,
+        badgeColor,
+        ratio,
+        true
+      );
+    }
+
     if (laser.state === 'warning') {
       const pulse = 0.5 + 0.5 * Math.abs(Math.sin(worldTime * (6 + 10 * laser.warningIntensity)));
       ctx.strokeStyle = `rgba(217, 119, 6, ${pulse.toFixed(2)})`;
@@ -498,11 +529,6 @@ function drawLasers(
       ctx.moveTo(laser.x - 10, bottomY - 1);
       ctx.lineTo(laser.x + 10, bottomY - 1);
       ctx.stroke();
-
-      ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = '#b45309';
-      ctx.textAlign = 'center';
-      ctx.fillText(`! ${laser.timeUntilFire.toFixed(1)}s`, laser.x, laser.y - 14);
     } else if (laser.state === 'firing') {
       // Outer neon glow beam
       ctx.shadowColor = palette.laserGlow;
@@ -529,11 +555,31 @@ function drawLasers(
 function drawPortal(
   ctx: CanvasRenderingContext2D,
   portal: Rect,
-  worldTime: number
+  worldTime: number,
+  portalExpireSec?: number
 ): void {
   ctx.save();
   const cx = portal.x + portal.w / 2;
   const cy = portal.y + portal.h / 2;
+
+  if (portalExpireSec !== undefined && worldTime >= portalExpireSec) {
+    // Disappeared SYNC CORE silhouette
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = 'rgba(100, 116, 139, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, portal.w / 2, portal.h / 2, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = 'rgba(100, 116, 139, 0.8)';
+    ctx.textAlign = 'center';
+    ctx.fillText('CORE GONE', cx, portal.y - 10);
+    ctx.restore();
+    return;
+  }
+
   const pulse = 1 + Math.sin(worldTime * 4) * 0.05;
 
   // Outer portal ring
@@ -574,6 +620,13 @@ function drawPortal(
   ctx.fillStyle = '#4c1d95';
   ctx.textAlign = 'center';
   ctx.fillText('SYNC CORE', cx, portal.y - 10);
+
+  if (portalExpireSec !== undefined) {
+    const remaining = Math.max(0, portalExpireSec - worldTime);
+    const ratio = portalExpireSec > 0 ? remaining / portalExpireSec : 0;
+    const badgeColor = remaining < 1.5 ? '#e11d48' : '#7c3aed';
+    drawPillBadge(ctx, cx, portal.y - 22, `${remaining.toFixed(1)}s`, badgeColor, ratio);
+  }
   ctx.restore();
 }
 
@@ -672,6 +725,162 @@ function drawEcho(
   ctx.restore();
 }
 
+function drawLaserSequences(
+  ctx: CanvasRenderingContext2D,
+  sequences: EvaluatedLaserSequence[],
+  worldTime: number,
+  mode: TimelineMode,
+  palette: TimelinePalette
+): void {
+  if (sequences.length === 0) return;
+  ctx.save();
+  for (const seq of sequences) {
+    if (seq.slots.length === 0) continue;
+    const first = seq.slots[0];
+    const last = seq.slots[seq.slots.length - 1];
+    const totalX = first.x;
+    const totalW = last.x + last.w - first.x;
+    const gantryY = first.y - 14;
+    const floorY = first.y + first.h;
+
+    // Overhead emitter gantry
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(totalX - 4, gantryY, totalW + 8, 14);
+    ctx.strokeStyle = palette.accent;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(totalX - 4, gantryY, totalW + 8, 14);
+
+    for (const slot of seq.slots) {
+      const isExitSlot = slot.slotIndex === seq.slots.length - 1;
+      const midX = slot.x + slot.w / 2;
+
+      // Subtle slot divider guides
+      ctx.strokeStyle = 'rgba(71, 85, 105, 0.25)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(slot.x, first.y);
+      ctx.lineTo(slot.x, floorY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (slot.slotIndex === seq.slots.length - 1) {
+        ctx.strokeStyle = 'rgba(71, 85, 105, 0.25)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(slot.x + slot.w, first.y);
+        ctx.lineTo(slot.x + slot.w, floorY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Slot floor pad & number
+      ctx.fillStyle = slot.safeIndicator
+        ? '#059669'
+        : slot.active
+          ? '#e11d48'
+          : '#64748b';
+      ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(isExitSlot ? 'EXIT 5' : `${slot.slotIndex + 1}`, midX, floorY + 14);
+
+      // Emitter LED on gantry
+      ctx.fillStyle = slot.active ? '#f43f5e' : slot.safeIndicator ? '#10b981' : '#94a3b8';
+      ctx.beginPath();
+      ctx.arc(midX, gantryY + 7, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (slot.active) {
+        // Active lethal laser field across slot
+        ctx.fillStyle = 'rgba(225, 29, 72, 0.16)';
+        ctx.fillRect(slot.x + 4, first.y, slot.w - 8, slot.h);
+
+        ctx.shadowColor = palette.laserGlow;
+        ctx.shadowBlur = 12;
+        const beamOffsets = [-0.28, 0, 0.28];
+        for (const rel of beamOffsets) {
+          const bx = midX + slot.w * rel;
+          ctx.fillStyle = palette.laserGlow;
+          ctx.fillRect(bx - 4, first.y, 8, slot.h);
+          ctx.fillStyle = palette.laserCore;
+          ctx.fillRect(bx - 1.5, first.y, 3, slot.h);
+        }
+        ctx.shadowBlur = 0;
+
+        // Floor impact strip
+        const pulse = 0.65 + 0.35 * Math.sin(worldTime * 18 + slot.slotIndex);
+        ctx.fillStyle = `rgba(225, 29, 72, ${pulse.toFixed(2)})`;
+        ctx.fillRect(slot.x + 4, floorY - 4, slot.w - 8, 4);
+      } else if (slot.safeIndicator) {
+        // Safe bay visual cue
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.14)';
+        ctx.fillRect(slot.x + 3, first.y, slot.w - 6, slot.h);
+        ctx.strokeStyle = 'rgba(16, 185, 129, 0.65)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(slot.x + 3, first.y + 1, slot.w - 6, slot.h - 2);
+
+        ctx.fillStyle = '#059669';
+        ctx.fillRect(slot.x + 4, floorY - 4, slot.w - 8, 4);
+
+        ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.fillStyle = '#047857';
+        ctx.textAlign = 'center';
+        ctx.fillText('SAFE', midX, first.y + 14);
+      }
+    }
+
+    // Status pill centered above the laser bank
+    const bankCenterX = totalX + totalW / 2;
+    const badgeBottomY = gantryY - 6;
+    if (seq.phase === 'initial-lock') {
+      const prefix = mode === 'future' ? 'FUTURE LOCK' : 'ALL ON';
+      drawPillBadge(
+        ctx,
+        bankCenterX,
+        badgeBottomY,
+        `${prefix} · ${seq.phaseRemainingSec.toFixed(1)}s`,
+        '#e11d48'
+      );
+    } else if (seq.phase === 'move') {
+      const label =
+        seq.round >= seq.totalRounds
+          ? `EXIT UNLOCKED! GO · ${seq.phaseRemainingSec.toFixed(1)}s`
+          : `R${seq.round}/${seq.totalRounds} MOVE · ${seq.phaseRemainingSec.toFixed(1)}s`;
+      drawPillBadge(
+        ctx,
+        bankCenterX,
+        badgeBottomY,
+        label,
+        seq.round >= seq.totalRounds ? '#059669' : '#d97706'
+      );
+    } else if (seq.phase === 'hold') {
+      const safeNum = (seq.safeSlotIndex ?? 0) + 1;
+      const label =
+        mode === 'future'
+          ? `R${seq.round} SAFE: SLOT #${safeNum}`
+          : `R${seq.round}/${seq.totalRounds} HOLD · ${seq.phaseRemainingSec.toFixed(1)}s`;
+      drawPillBadge(
+        ctx,
+        bankCenterX,
+        badgeBottomY,
+        label,
+        mode === 'future' ? '#7c3aed' : '#059669'
+      );
+    } else {
+      drawPillBadge(
+        ctx,
+        bankCenterX,
+        badgeBottomY,
+        'FINAL ROUND · EXIT 5 OPEN',
+        '#059669'
+      );
+    }
+  }
+  ctx.restore();
+}
+
 function drawQuantumZones(
   ctx: CanvasRenderingContext2D,
   zones: QuantumZoneConfig[] | undefined,
@@ -683,14 +892,12 @@ function drawQuantumZones(
     const zone = zones[i];
     const centerX = zone.x + zone.w / 2;
 
-    // Zone header badge
     ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.fillStyle = palette.accent;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(`ZONE ${i + 1}`, centerX, Math.max(56, zone.y - 16));
 
-    // Faint bracketed zone frame
     ctx.setLineDash([4, 4]);
     ctx.strokeStyle = palette.accentMuted;
     ctx.lineWidth = 1;
@@ -704,7 +911,6 @@ function drawQuantumZones(
       const lowY = (zone.lowY ?? 302) + mh / 2;
       const highY = (zone.highY ?? 244) + mh / 2;
 
-      // Subtle flight lanes
       ctx.strokeStyle = 'rgba(59, 130, 246, 0.18)';
       ctx.lineWidth = 1;
       ctx.setLineDash([3, 5]);
@@ -716,7 +922,6 @@ function drawQuantumZones(
       }
       ctx.setLineDash([]);
 
-      // Pair launcher housing
       const turretX = launchX + 12;
       const turretY = (lowY + highY) / 2 - 10;
       ctx.fillStyle = '#334155';
@@ -765,7 +970,6 @@ function drawQuantumHazards(ctx: CanvasRenderingContext2D, hazards: EvaluatedQua
 
     if (qh.kind === 'skimmer') {
       const midY = qh.y + qh.h / 2;
-      // Vapor trail
       ctx.strokeStyle = `rgba(${rgb}, ${(qh.alpha * 0.42).toFixed(2)})`;
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -773,7 +977,6 @@ function drawQuantumHazards(ctx: CanvasRenderingContext2D, hazards: EvaluatedQua
       ctx.lineTo(qh.x + qh.w + 42, midY);
       ctx.stroke();
 
-      // Capsule body
       if (isReal) {
         ctx.shadowColor = 'rgba(225, 29, 72, 0.65)';
         ctx.shadowBlur = 12;
@@ -788,7 +991,6 @@ function drawQuantumHazards(ctx: CanvasRenderingContext2D, hazards: EvaluatedQua
       ctx.lineWidth = 1.2;
       ctx.stroke();
 
-      // Nose glint
       ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(1, qh.alpha + 0.35).toFixed(2)})`;
       ctx.beginPath();
       ctx.arc(qh.x + 5, midY, 2.3, 0, Math.PI * 2);
@@ -817,7 +1019,6 @@ function drawQuantumHazards(ctx: CanvasRenderingContext2D, hazards: EvaluatedQua
       ctx.lineWidth = isReal ? 2 : 1.2;
       ctx.stroke();
 
-      // Floor plasma bar
       ctx.fillStyle = `rgba(${rgb}, ${edgeAlpha.toFixed(2)})`;
       ctx.fillRect(qh.x - 1, qh.y + qh.h - 6, qh.w + 2, 6);
     }
@@ -829,7 +1030,6 @@ function drawViewportChrome(
   ctx: CanvasRenderingContext2D,
   mode: TimelineMode,
   level: LevelConfig,
-  snapshot: WorldSnapshot,
   myBounds: WindowBounds,
   allWindows: Partial<Record<TimelineMode, WindowBounds>> | undefined,
   palette: TimelinePalette
@@ -842,7 +1042,6 @@ function drawViewportChrome(
     for (const otherMode of otherModes) {
       if (otherMode === mode) continue;
       if (!isWindowEnabled(level, otherMode)) continue;
-      if (otherMode === 'future' && snapshot.futureStatus?.coolingDown) continue;
       const otherBounds = allWindows[otherMode];
       if (!otherBounds) continue;
       const overlap = getOverlapRect(myBounds, otherBounds);
@@ -893,6 +1092,7 @@ export function renderFrame(
   const pastOffsetAbsSec = Math.abs(getTimelineOffset(level, 'past'));
   const localT = snapshot.worldTime + modeOffsetSec;
   const world: EvaluatedWorld = evaluateWorld(level, localT, snapshot.eventLog, {
+    laserSequence: snapshot.laserSequence,
     isFutureView: mode === 'future',
     worldTime: snapshot.worldTime,
   });
@@ -920,11 +1120,12 @@ export function renderFrame(
   drawLevers(ctx, world.levers);
   drawGates(ctx, world.gates, mode, modeOffsetSec, palette);
   drawLasers(ctx, world.lasers, snapshot.worldTime, palette);
+  drawLaserSequences(ctx, world.laserSequences, snapshot.worldTime, mode, palette);
   drawQuantumHazards(ctx, world.quantumHazards);
-  drawPortal(ctx, level.portal, snapshot.worldTime);
+  drawPortal(ctx, level.portal, snapshot.worldTime, level.portalExpireSec);
   drawEcho(ctx, snapshot.echo, snapshot.worldTime);
 
   ctx.restore();
 
-  drawViewportChrome(ctx, mode, level, snapshot, myBounds, allWindows, palette);
+  drawViewportChrome(ctx, mode, level, myBounds, allWindows, palette);
 }

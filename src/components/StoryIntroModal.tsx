@@ -17,41 +17,36 @@ interface StoryBeat {
   title: string;
   caption: string;
   visual: 'kernel' | 'fracture' | 'overlap' | 'lockup';
-  durationMs: number;
 }
 
 const STORY_BEATS: readonly StoryBeat[] = [
   {
-    timeRange: '00:00 — 00:06',
-    eyebrow: '2099 // CHRONOS KERNEL: OK',
+    timeRange: '01 / 04',
+    eyebrow: 'CHRONOS KERNEL // SYNCED',
     title: 'ONE WORLD. SYNCHRONIZED.',
-    caption: 'Year 2099. Reality runs inside a single synchronized browser engine.',
+    caption: 'Reality runs inside a single synchronized browser world.',
     visual: 'kernel',
-    durationMs: 5000,
   },
   {
-    timeRange: '00:06 — 00:13',
-    eyebrow: 'ERR_CLOCK_SKEW // -2.00s / +4.00s',
+    timeRange: '02 / 04',
+    eyebrow: 'ERR_CLOCK_SKEW // OUT OF SYNC',
     title: 'THREE FRACTURED MOMENTS.',
     caption: 'A Clock-Skew Bug fractured time into three out-of-sync windows. Echo is trapped in the Present.',
     visual: 'fracture',
-    durationMs: 6000,
   },
   {
-    timeRange: '00:13 — 00:21',
+    timeRange: '03 / 04',
     eyebrow: 'OPERATOR INTERVENTION',
     title: 'DRAG WINDOWS. STITCH REALITY.',
-    caption: 'Echo cannot fix time from inside. Drag PAST (-2.0s) and FUTURE (+4.0s) across your desktop to overlap timelines.',
+    caption: 'Echo cannot fix time from inside. Drag PAST and FUTURE windows across your desktop to overlap timelines.',
     visual: 'overlap',
-    durationMs: 7000,
   },
   {
-    timeRange: '00:21 — 00:25',
+    timeRange: '04 / 04',
     eyebrow: 'PROTOCOL READY',
     title: 'CHRONOFRAME',
     caption: 'One world. Three moments. Embrace the desync.',
     visual: 'lockup',
-    durationMs: 4000,
   },
 ];
 
@@ -83,19 +78,13 @@ export function StoryIntroModal({ open, onClose }: StoryIntroModalProps) {
   }, [open, hasVideoFile]);
 
   useEffect(() => {
-    if (!open || hasVideoFile !== false) return;
-
-    const currentBeat = STORY_BEATS[beatIndex];
-    const timer = window.setTimeout(() => {
-      if (beatIndex + 1 < STORY_BEATS.length) {
-        setBeatIndex((prev) => prev + 1);
-      } else {
-        onClose();
-      }
-    }, currentBeat.durationMs);
-
-    return () => window.clearTimeout(timer);
-  }, [open, hasVideoFile, beatIndex, onClose]);
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -110,27 +99,17 @@ export function StoryIntroModal({ open, onClose }: StoryIntroModalProps) {
       onClick={onClose}
     >
       <div
-        className="cf-glass-strong relative w-full max-w-3xl overflow-hidden rounded-2xl p-6 text-left"
+        className="cf-glass-strong relative w-full max-w-3xl overflow-hidden rounded-2xl px-6 pb-6 pt-12 text-left"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-4 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-full bg-rose-400/80" />
-            <span className="h-2.5 w-2.5 rounded-full bg-amber-400/80" />
-            <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/80" />
-            <span className="ml-2 font-mono text-[11px] uppercase tracking-[0.22em] text-ink-muted">
-              TRANSMISSION // INTRO STORY
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-full border border-line-strong bg-white/80 px-4 py-1.5 text-xs font-medium tracking-wider text-ink transition hover:bg-white"
-          >
-            Skip Intro
-          </button>
-        </div>
-
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close"
+          className="absolute left-3.5 top-3 z-10 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-line-strong bg-white/85 font-mono text-sm leading-none text-ink transition hover:bg-white"
+        >
+          ×
+        </button>
         {hasVideoFile === true ? (
           <div className="overflow-hidden rounded-xl border border-line bg-slate-950">
             <video
@@ -158,7 +137,7 @@ export function StoryIntroModal({ open, onClose }: StoryIntroModalProps) {
                     <div className="flex flex-col items-center gap-2">
                       <div className="h-7 w-7 rounded-md border-2 border-ink bg-white shadow-sm" />
                       <span className="font-mono text-[11px] font-semibold tracking-[0.22em] text-present">
-                        PRESENT · 0.00s
+                        PRESENT
                       </span>
                     </div>
                   </div>
@@ -168,16 +147,16 @@ export function StoryIntroModal({ open, onClose }: StoryIntroModalProps) {
               {beat.visual === 'fracture' && (
                 <div className="flex items-center justify-center gap-4 px-4">
                   <div className="cf-float flex h-28 w-36 flex-col justify-between rounded-xl border border-past/50 bg-past-soft p-3">
-                    <span className="font-mono text-[10px] font-semibold tracking-widest text-past">PAST -2.0s</span>
+                    <span className="font-mono text-[10px] font-semibold tracking-widest text-past">PAST · -Δt</span>
                     <div className="h-2 w-full rounded bg-past/40" />
                   </div>
                   <div className="flex h-36 w-48 flex-col justify-between rounded-xl border border-present/60 bg-present-soft p-3 shadow-md">
-                    <span className="font-mono text-[10px] font-semibold tracking-widest text-present">PRESENT 0.0s</span>
+                    <span className="font-mono text-[10px] font-semibold tracking-widest text-present">PRESENT</span>
                     <div className="mx-auto h-8 w-6 rounded border-2 border-ink bg-white" />
                     <div className="h-2 w-full rounded bg-present/40" />
                   </div>
                   <div className="cf-float flex h-28 w-36 flex-col justify-between rounded-xl border border-future/50 bg-future-soft p-3">
-                    <span className="font-mono text-[10px] font-semibold tracking-widest text-future">FUTURE +4.0s</span>
+                    <span className="font-mono text-[10px] font-semibold tracking-widest text-future">FUTURE · +Δt</span>
                     <div className="h-2 w-full rounded bg-future/40" />
                   </div>
                 </div>
@@ -189,10 +168,10 @@ export function StoryIntroModal({ open, onClose }: StoryIntroModalProps) {
                     <span className="font-mono text-[10px] tracking-widest text-present">PRESENT</span>
                   </div>
                   <div className="cf-float absolute left-2 top-5 flex h-24 w-32 items-center justify-center rounded-xl border-2 border-past bg-past-soft backdrop-blur-sm">
-                    <span className="font-mono text-[10px] font-bold tracking-widest text-past">PAST BRIDGE</span>
+                    <span className="font-mono text-[10px] font-bold tracking-widest text-past">PAST LENS</span>
                   </div>
                   <div className="cf-float absolute right-2 top-5 flex h-24 w-32 items-center justify-center rounded-xl border-2 border-future bg-future-soft backdrop-blur-sm">
-                    <span className="font-mono text-[10px] font-bold tracking-widest text-future">FUTURE GATE</span>
+                    <span className="font-mono text-[10px] font-bold tracking-widest text-future">FUTURE LENS</span>
                   </div>
                 </div>
               )}
@@ -228,11 +207,23 @@ export function StoryIntroModal({ open, onClose }: StoryIntroModalProps) {
                 ))}
               </div>
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={beatIndex === 0}
+                  onClick={() => setBeatIndex((prev) => Math.max(0, prev - 1))}
+                  className={`rounded-full border border-line-strong bg-white px-4 py-1.5 text-xs font-medium text-ink transition ${
+                    beatIndex === 0
+                      ? 'cursor-not-allowed opacity-40'
+                      : 'cursor-pointer hover:bg-slate-50'
+                  }`}
+                >
+                  ← Back
+                </button>
                 {beatIndex + 1 < STORY_BEATS.length ? (
                   <button
                     type="button"
                     onClick={() => setBeatIndex((prev) => prev + 1)}
-                    className="rounded-full border border-line-strong bg-white px-4 py-1.5 text-xs font-medium text-ink transition hover:bg-slate-50"
+                    className="cursor-pointer rounded-full border border-line-strong bg-white px-4 py-1.5 text-xs font-medium text-ink transition hover:bg-slate-50"
                   >
                     Next →
                   </button>
@@ -240,7 +231,7 @@ export function StoryIntroModal({ open, onClose }: StoryIntroModalProps) {
                   <button
                     type="button"
                     onClick={onClose}
-                    className="rounded-full bg-present px-5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:opacity-90"
+                    className="cursor-pointer rounded-full bg-present px-5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:opacity-90"
                   >
                     Enter Launch Hub
                   </button>

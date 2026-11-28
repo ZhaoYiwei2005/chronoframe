@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getTimelineOffset, isWindowEnabled } from '../shared/types';
 import type { LevelConfig, TimelineMode } from '../shared/types';
-import type { FutureCooldownStatus, InputState, WindowBounds, WorldSnapshot } from '../shared/protocol';
+import type { InputState, WindowBounds, WorldSnapshot } from '../shared/protocol';
 import { LEVELS, getLevelById } from '../levels';
 import { createInitialSnapshot, renderFrame, stepPhysics } from '../engine';
 import {
@@ -32,7 +32,6 @@ interface HudState {
   activeTutorialId: string | null;
   levelCleared: boolean;
   hasSnapshot: boolean;
-  futureStatus?: FutureCooldownStatus;
 }
 
 const MODE_META: Record<
@@ -117,19 +116,11 @@ export function GameViewport({ mode }: GameViewportProps) {
     lastHudSyncRef.current = now;
 
     setHud((prev) => {
-      const prevCooldown = prev.futureStatus?.coolingDown ?? false;
-      const nextCooldown = snap.futureStatus?.coolingDown ?? false;
-      const cooldownChanged =
-        prevCooldown !== nextCooldown ||
-        (nextCooldown &&
-          Math.abs((prev.futureStatus?.remainingSec ?? 0) - (snap.futureStatus?.remainingSec ?? 0)) >=
-            0.08);
       if (
         prev.hasSnapshot &&
         prev.levelId === snap.levelId &&
         prev.activeTutorialId === snap.activeTutorialId &&
         prev.levelCleared === snap.levelCleared &&
-        !cooldownChanged &&
         Math.abs(prev.worldTime - snap.worldTime) < 0.04
       ) {
         return prev;
@@ -140,7 +131,6 @@ export function GameViewport({ mode }: GameViewportProps) {
         activeTutorialId: snap.activeTutorialId,
         levelCleared: snap.levelCleared,
         hasSnapshot: true,
-        futureStatus: snap.futureStatus,
       };
     });
   }, []);
@@ -322,13 +312,6 @@ export function GameViewport({ mode }: GameViewportProps) {
     mode === 'present'
       ? missingModes.filter((m) => m !== 'present' && isWindowEnabled(currentLevel, m))
       : [];
-  const futureCoolingDown = Boolean(hud.futureStatus?.coolingDown);
-  const futureCooldownRemaining = hud.futureStatus?.remainingSec ?? 0;
-  const futureCooldownTotal = Math.max(0.1, hud.futureStatus?.cooldownTotalSec ?? 4.0);
-  const futureCooldownProgress = Math.max(
-    0,
-    Math.min(1, 1 - futureCooldownRemaining / futureCooldownTotal)
-  );
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-base select-none">
@@ -365,23 +348,6 @@ export function GameViewport({ mode }: GameViewportProps) {
             <p className="mt-1.5 text-xs text-ink-muted">
               Only PRESENT & FUTURE are active here. Keep this window open or switch back for earlier levels.
             </p>
-          </div>
-        </div>
-      )}
-
-      {/* Quantum FUTURE cooldown dark overlay */}
-      {mode === 'future' && modeEnabled && hud.hasSnapshot && !presentMissing && futureCoolingDown && (
-        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-slate-900/72 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-[210px] rounded-2xl border border-future/40 bg-slate-950/75 px-4 py-3 text-center text-white shadow-lg">
-            <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-violet-200">
-              RECHARGING {futureCooldownRemaining.toFixed(1)}s
-            </div>
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/20">
-              <div
-                className="h-full rounded-full bg-violet-400 transition-[width] duration-75"
-                style={{ width: `${Math.round(futureCooldownProgress * 100)}%` }}
-              />
-            </div>
           </div>
         </div>
       )}
@@ -472,23 +438,15 @@ export function GameViewport({ mode }: GameViewportProps) {
             <div className="flex items-center gap-1.5">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  !futureEnabled || missingModes.includes('future') || futureCoolingDown
-                    ? 'bg-slate-300'
-                    : 'bg-future'
+                  !futureEnabled || missingModes.includes('future') ? 'bg-slate-300' : 'bg-future'
                 }`}
               />
               <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
                 FUTURE
               </span>
-              {futureEnabled && futureCoolingDown ? (
-                <span className="rounded-full bg-future-soft px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-future">
-                  RECHARGING {futureCooldownRemaining.toFixed(1)}s
-                </span>
-              ) : (
-                <span className="font-mono text-[11px] font-semibold tabular-nums text-ink">
-                  {futureEnabled ? formatClock(hud.worldTime + futureOffset) : 'OFF'}
-                </span>
-              )}
+              <span className="font-mono text-[11px] font-semibold tabular-nums text-ink">
+                {futureEnabled ? formatClock(hud.worldTime + futureOffset) : 'OFF'}
+              </span>
             </div>
 
             {peerMissingModes.length > 0 && (

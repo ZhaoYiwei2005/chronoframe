@@ -56,13 +56,15 @@ export const level1: LevelConfig = {
     {
       id: 'tut-2',
       trigger: 'BRIDGE_CRUMBLED',
-      message: 'The bridge broke! Drag the amber PAST.exe (-2.0s) window over the spike pit.',
+      message:
+        'The bridge broke! Drag amber PAST.exe (-2.0s) over the RIGHT half of the bridge (keep the start in PRESENT).',
       highlightWindow: 'past',
     },
     {
       id: 'tut-3',
       trigger: 'PAST_OVER_PIT',
-      message: 'Sprint across now! The crumble catches up to the Past in 2.0 seconds!',
+      message:
+        'Step on the start of the bridge in PRESENT, then run or jump into PAST before the 0.3s crumble!',
       highlightWindow: 'past',
     },
     {

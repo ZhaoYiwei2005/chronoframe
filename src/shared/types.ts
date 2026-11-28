@@ -38,8 +38,11 @@ export type TutorialTrigger =
   | 'PAST_OVER_PIT'
   | 'PAST_OVER_DOCK'
   | 'ON_MOVING_PLATFORM'
+  | 'FUTURE_OVER_LASERS'
+  | 'LOCKED_OUTSIDE'
+  | 'ROUND_1_SAFE'
+  | 'FINAL_ROUND_OPEN'
   | 'FUTURE_OBSERVED_Z1'
-  | 'FUTURE_COOLDOWN_Z1'
   | 'REACHED_MID_PAD'
   | 'FUTURE_OBSERVED_Z2'
   | 'CROSSED_PIT'
@@ -60,10 +63,37 @@ export interface TimelineWindowConfig {
   height?: number;
   /** False if this window is offline for the level (e.g. PAST in Level 3). Defaults to true. */
   enabled?: boolean;
-  /** Cooldown duration (seconds) after an observation blackout (FUTURE in Level 3). */
-  cooldownSec?: number;
-  /** How long (seconds) FUTURE stays open after observing a pair before going dark. */
-  postObserveSec?: number;
+}
+
+export interface LaserSequenceConfig {
+  id: string;
+  x: number;
+  y: number;
+  height: number;
+  slotWidth: number;
+  slotCount: number;
+  initialLockSec: number;
+  moveSec: number;
+  holdSec: number;
+  rounds: number;
+}
+
+export interface MovingPlatformConfig {
+  id: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  w: number;
+  h: number;
+  /** Oscillation period in seconds when mode is 'loop' (default). */
+  period?: number;
+  /** 'loop' (smooth back-and-forth) or 'oneway' (departs at departAt and stays at x2,y2). */
+  mode?: 'loop' | 'oneway';
+  /** World/local timeline timestamp (seconds) when a 'oneway' platform leaves (x1,y1). */
+  departAt?: number;
+  /** Travel speed in px/s for 'oneway' platforms (falls back to period if omitted). */
+  speed?: number;
 }
 
 export interface QuantumZoneConfig {
@@ -92,24 +122,6 @@ export interface QuantumZoneConfig {
   floorY?: number;
 }
 
-export interface MovingPlatformConfig {
-  id: string;
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  w: number;
-  h: number;
-  /** Oscillation period in seconds when mode is 'loop' (default). */
-  period?: number;
-  /** 'loop' (smooth back-and-forth) or 'oneway' (departs at departAt and stays at x2,y2). */
-  mode?: 'loop' | 'oneway';
-  /** World/local timeline timestamp (seconds) when a 'oneway' platform leaves (x1,y1). */
-  departAt?: number;
-  /** Travel speed in px/s for 'oneway' platforms (falls back to period if omitted). */
-  speed?: number;
-}
-
 export interface LevelConfig {
   id: string;
   name: string;
@@ -118,6 +130,8 @@ export interface LevelConfig {
   worldHeight: number;
   spawn: { x: number; y: number };
   portal: Rect;
+  /** Optional global countdown (seconds from spawn/respawn) after which SYNC CORE vanishes. */
+  portalExpireSec?: number;
   windows?: Partial<Record<TimelineMode, TimelineWindowConfig>>;
   platforms: Array<Rect & { id: string }>;
   spikes: Array<Rect & { id: string }>;
@@ -134,6 +148,7 @@ export interface LevelConfig {
     phaseOffset: number;
   }>;
   movingPlatforms?: MovingPlatformConfig[];
+  laserSequences?: LaserSequenceConfig[];
   quantumZones?: QuantumZoneConfig[];
   tutorialSteps?: TutorialStep[];
 }

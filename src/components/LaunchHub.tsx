@@ -20,11 +20,6 @@ function formatOffsetClock(seconds: number): string {
   return `${sign}${Math.abs(seconds).toFixed(2).padStart(5, '0')}`;
 }
 
-function formatOffsetLabel(seconds: number): string {
-  const sign = seconds < 0 ? '-' : '+';
-  return `${sign}${Math.abs(seconds).toFixed(1)}s`;
-}
-
 export function LaunchHub() {
   const [selectedLevelId, setSelectedLevelId] = useState<string>(LEVELS[0]?.id ?? 'level-1');
   const [introOpen, setIntroOpen] = useState<boolean>(() => !hasSeenIntro());
@@ -137,51 +132,23 @@ export function LaunchHub() {
             type="button"
             disabled={!pastEnabled}
             onClick={() => handleOpenSingle('past')}
-            className={`cf-glass order-2 hidden h-36 w-52 flex-col justify-between rounded-2xl p-3 text-left transition md:order-1 md:flex ${
+            className={`cf-glass cf-float order-2 hidden h-36 w-52 flex-col justify-between rounded-2xl border-past/50 bg-[#f7ebd8]/85 p-3 text-left transition md:order-1 md:flex ${
               pastEnabled
-                ? 'cf-float cursor-pointer border-past/50 bg-[#f7ebd8]/85 hover:scale-[1.02]'
-                : 'cursor-not-allowed border-slate-300/60 bg-slate-100/70 opacity-60'
+                ? 'cursor-pointer hover:scale-[1.02]'
+                : 'cursor-not-allowed'
             }`}
           >
             <div className="flex items-center justify-between font-mono text-[10px]">
-              <span
-                className={`font-semibold tracking-[0.16em] ${
-                  pastEnabled ? 'text-past' : 'text-ink-muted'
-                }`}
-              >
-                {pastEnabled ? `PAST \u00A0${formatOffsetLabel(pastOffset)}` : 'PAST \u00A0OFF'}
-              </span>
-              <span className="text-ink-muted">
-                {pastEnabled ? formatOffsetClock(pastOffset) : '--.--'}
-              </span>
+              <span className="font-semibold tracking-[0.16em] text-past">PAST</span>
+              <span className="text-ink-muted">-Δt</span>
             </div>
-            <div
-              className={`rounded-lg border px-2.5 py-2 ${
-                pastEnabled ? 'border-past/30 bg-white/65' : 'border-slate-200 bg-white/45'
-              }`}
-            >
-              <div
-                className={`font-mono text-[10px] font-semibold ${
-                  pastEnabled ? 'text-past' : 'text-ink-muted'
-                }`}
-              >
-                {!pastEnabled
-                  ? 'DISABLED HERE'
-                  : selectedLevel.movingPlatforms?.length
-                    ? 'MISSED RIDE'
-                    : 'SOLID BRIDGE'}
-              </div>
+            <div className="rounded-lg border border-past/30 bg-white/65 px-2.5 py-2">
+              <div className="font-mono text-[10px] font-semibold text-past">TIME REWIND</div>
               <div className="mt-0.5 text-[10px] text-ink-muted">
-                {!pastEnabled
-                  ? 'Unavailable in Quantum Strike'
-                  : selectedLevel.movingPlatforms?.length
-                    ? 'Catch the departed shuttle in Past'
-                    : 'Cross before crumble catches up'}
+                Revisit earlier world states in this frame
               </div>
             </div>
-            <div
-              className={`h-1 w-full rounded-full ${pastEnabled ? 'bg-past/30' : 'bg-slate-300/50'}`}
-            />
+            <div className="h-1 w-full rounded-full bg-past/30" />
           </button>
 
           {/* Center PRESENT card */}
@@ -219,19 +186,13 @@ export function LaunchHub() {
             className="cf-glass cf-float order-3 hidden h-36 w-52 cursor-pointer flex-col justify-between rounded-2xl border-future/50 bg-[#ede8f7]/85 p-3 text-left transition hover:scale-[1.02] md:flex"
           >
             <div className="flex items-center justify-between font-mono text-[10px]">
-              <span className="font-semibold tracking-[0.16em] text-future">
-                FUTURE &nbsp;{formatOffsetLabel(futureOffset)}
-              </span>
-              <span className="text-ink-muted">{formatOffsetClock(futureOffset)}</span>
+              <span className="font-semibold tracking-[0.16em] text-future">FUTURE</span>
+              <span className="text-ink-muted">+Δt</span>
             </div>
             <div className="rounded-lg border border-future/30 bg-white/65 px-2.5 py-2">
-              <div className="font-mono text-[10px] font-semibold text-future">
-                {selectedLevel.quantumZones?.length ? 'OBSERVATION' : 'PHASE SHIFT'}
-              </div>
+              <div className="font-mono text-[10px] font-semibold text-future">PHASE SHIFT</div>
               <div className="mt-0.5 text-[10px] text-ink-muted">
-                {selectedLevel.quantumZones?.length
-                  ? `Collapse pairs ${formatOffsetLabel(futureOffset)} ahead`
-                  : `Align timelines ${formatOffsetLabel(futureOffset)} ahead`}
+                Preview and align future states in this frame
               </div>
             </div>
             <div className="h-1 w-full rounded-full bg-future/30" />
@@ -273,9 +234,11 @@ export function LaunchHub() {
           <button
             type="button"
             onClick={() => setIntroOpen(true)}
-            className="cf-glass cursor-pointer rounded-full px-5 py-3 font-mono text-xs font-medium uppercase tracking-[0.16em] text-ink transition hover:bg-white"
+            aria-label="How to play"
+            title="How to play"
+            className="cf-glass flex h-10 w-10 cursor-pointer items-center justify-center rounded-full font-mono text-sm font-semibold text-ink transition hover:bg-white"
           >
-            Replay Story
+            ?
           </button>
         </div>
 

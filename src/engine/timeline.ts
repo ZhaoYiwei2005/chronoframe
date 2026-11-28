@@ -60,6 +60,26 @@ export interface EvaluatedMovingPlatform extends Rect {
   timeUntilDepart: number | null;
 }
 
+export interface EvaluatedLaserSlot {
+  slotIndex: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  active: boolean;
+  safeIndicator: boolean;
+}
+
+export interface EvaluatedLaserSequence {
+  id: string;
+  phase: 'initial-lock' | 'move' | 'hold' | 'exit-open';
+  round: number;
+  totalRounds: number;
+  phaseRemainingSec: number;
+  safeSlotIndex: number | null;
+  slots: EvaluatedLaserSlot[];
+}
+
 export interface EvaluatedQuantumHazard extends Rect {
   zoneId: string;
   kind: 'skimmer' | 'strike';
@@ -81,6 +101,7 @@ export interface EvaluatedWorld {
   gates: EvaluatedGate[];
   lasers: EvaluatedLaser[];
   movingPlatforms: EvaluatedMovingPlatform[];
+  laserSequences: EvaluatedLaserSequence[];
   quantumHazards: EvaluatedQuantumHazard[];
 }
 
@@ -175,6 +196,7 @@ export function findObservableQuantumPair(
 }
 
 export interface EvaluateWorldOptions {
+  laserSequence?: number[];
   isFutureView?: boolean;
   worldTime?: number;
 }
@@ -312,7 +334,28 @@ export function evaluateWorld(
     };
   });
 
-  const movingPlatforms: EvaluatedMovingPlatform[] = (level.movingPlatforms ?? []).map((mp) => {
+  const isFutureView = options.isFutureView === true;
+  const presentTime = options.worldTime ?? localT;
+
+  return {
+    localT,
+    platforms: level.platforms,
+    spikes: level.spikes,
+    bridges,
+    levers,
+    gates,
+    lasers,
+    movingPlatforms: evaluateMovingPlatforms(level, localT),
+    laserSequences: evaluateLaserSequences(level, localT, options.laserSequence ?? [1, 2, 3, 4]),
+    quantumHazards: evaluateQuantumHazards(level, localT, eventLog, isFutureView, presentTime),
+  };
+}
+
+function evaluateMovingPlatforms(
+  level: LevelConfig,
+  localT: number
+): EvaluatedMovingPlatform[] {
+  return (level.movingPlatforms ?? []).map((mp) => {
     if (mp.mode === 'oneway') {
       const departAt = mp.departAt ?? 0;
       const dist = Math.hypot(mp.x2 - mp.x1, mp.y2 - mp.y1);
@@ -388,10 +431,143 @@ export function evaluateWorld(
       timeUntilDepart: null,
     };
   });
+}
 
-  const quantumHazards: EvaluatedQuantumHazard[] = [];
-  const isFutureView = options.isFutureView === true;
-  const presentTime = options.worldTime ?? localT;
+function evaluateLaserSequences(
+  level: LevelConfig,
+  localT: number,
+  sequence: number[]
+): EvaluatedLaserSequence[] {
+  return (level.laserSequences ?? []).map((seq) => {
+    const totalRounds = Math.max(1, seq.rounds);
+    const middleStart = 1;
+    const exitSlot = seq.slotCount - 1;
+    const middleEnd = Math.max(middleStart, exitSlot - 1);
+    const middleCount = Math.max(1, middleEnd - middleStart + 1);
+    const cycleLen = seq.moveSec + seq.holdSec;
+
+    let phase: EvaluatedLaserSequence['phase'] = 'initial-lock';
+    let round = 1;
+    let phaseRemainingSec = 0;
+    let safeSlotIndex: number | null = null;
+    const activeFlags: boolean[] = Array(seq.slotCount).fill(true);
+
+    if (localT < seq.initialLockSec) {
+      phase = 'initial-lock';
+      round = 1;
+      phaseRemainingSec = Math.max(0, seq.initialLockSec - localT);
+    } else {
+      const tAfterInit = localT - seq.initialLockSec;
+      const roundIdx = Math.floor(tAfterInit / cycleLen);
+
+      if (roundIdx >= totalRounds - 1) {
+        round = totalRounds;
+        const tFinal = tAfterInit - (totalRounds - 1) * cycleLen;
+        safeSlotIndex = exitSlot;
+        if (tFinal < seq.moveSec) {
+          phase = 'move';
+          phaseRemainingSec = Math.max(0, seq.moveSec - tFinal);
+          // Laser 1 stays locked; middle 3 + Exit 5 open so Echo can exit
+          for (let i = 0; i < seq.slotCount; i++) {
+            activeFlags[i] = i < middleStart;
+          }
+        } else {
+          phase = 'exit-open';
+          phaseRemainingSec = 0;
+          for (let i = 0; i < seq.slotCount; i++) {
+            activeFlags[i] = i !== exitSlot;
+          }
+        }
+      } else {
+        round = roundIdx + 1;
+        const inCycle = tAfterInit - roundIdx * cycleLen;
+        const fallbackSafe = middleStart + (roundIdx % middleCount);
+        const rawSafe = sequence[roundIdx] ?? fallbackSafe;
+        const safe = Math.max(middleStart, Math.min(middleEnd, rawSafe));
+
+        if (inCycle < seq.moveSec) {
+          phase = 'move';
+          phaseRemainingSec = Math.max(0, seq.moveSec - inCycle);
+          safeSlotIndex = null;
+          // Round 1 opens Laser 1 + middle 3 so Echo can enter; Rounds 2..3 keep Laser 1 & Laser 5 locked
+          const moveStartSlot = roundIdx === 0 ? 0 : middleStart;
+          for (let i = 0; i < seq.slotCount; i++) {
+            activeFlags[i] = i < moveStartSlot || i >= exitSlot;
+          }
+        } else {
+          phase = 'hold';
+          phaseRemainingSec = Math.max(0, cycleLen - inCycle);
+          safeSlotIndex = safe;
+          // Lasers 1 & 5 stay ON, plus 2 of the middle 3 ON -> 4 ON, 1 middle slot OFF
+          for (let i = 0; i < seq.slotCount; i++) {
+            activeFlags[i] = i !== safe;
+          }
+        }
+      }
+    }
+
+    const slots: EvaluatedLaserSlot[] = [];
+    for (let i = 0; i < seq.slotCount; i++) {
+      const active = activeFlags[i];
+      const safeIndicator =
+        !active &&
+        ((phase === 'hold' && i === safeSlotIndex) ||
+          ((phase === 'move' || phase === 'exit-open') && round === totalRounds && i === exitSlot));
+      slots.push({
+        slotIndex: i,
+        x: seq.x + i * seq.slotWidth,
+        y: seq.y,
+        w: seq.slotWidth,
+        h: seq.height,
+        active,
+        safeIndicator,
+      });
+    }
+
+    return {
+      id: seq.id,
+      phase,
+      round,
+      totalRounds,
+      phaseRemainingSec,
+      safeSlotIndex,
+      slots,
+    };
+  });
+}
+
+function resolveQuantumBranchState(
+  obs: Extract<WorldEvent, { type: 'PAIR_OBSERVED' }> | undefined,
+  branch: 'a' | 'b',
+  canKill: boolean,
+  isFutureView: boolean,
+  presentTime: number
+): { visual: EvaluatedQuantumHazard['visual']; lethal: boolean; alpha: number } | null {
+  if (!obs) {
+    return { visual: 'superposed', lethal: canKill, alpha: 0.55 };
+  }
+  const isReal = obs.outcome === branch;
+  const lethal = canKill && isReal;
+  if (!isFutureView) {
+    return { visual: 'superposed', lethal, alpha: 0.55 };
+  }
+  if (isReal) {
+    return { visual: 'collapsed-real', lethal, alpha: 1 };
+  }
+  const fadeElapsed = Math.max(0, presentTime - obs.at);
+  const fade = Math.max(0, 1 - fadeElapsed / 0.3);
+  if (fade <= 0) return null;
+  return { visual: 'collapsed-ghost', lethal, alpha: 0.55 * fade };
+}
+
+function evaluateQuantumHazards(
+  level: LevelConfig,
+  localT: number,
+  eventLog: WorldEvent[],
+  isFutureView: boolean,
+  presentTime: number
+): EvaluatedQuantumHazard[] {
+  const hazards: EvaluatedQuantumHazard[] = [];
 
   for (const zone of level.quantumZones ?? []) {
     if (zone.period <= 0) continue;
@@ -421,36 +597,15 @@ export function evaluateWorld(
           ['a', lowY],
           ['b', highY],
         ] as const) {
-          let visual: EvaluatedQuantumHazard['visual'] = 'superposed';
-          let lethal = true;
-          let alpha = 0.55;
-
-          if (obs) {
-            const isReal = obs.outcome === branch;
-            lethal = isReal;
-            if (isFutureView) {
-              if (isReal) {
-                visual = 'collapsed-real';
-                alpha = 1;
-              } else {
-                const fadeElapsed = Math.max(0, presentTime - obs.at);
-                const fade = Math.max(0, 1 - fadeElapsed / 0.3);
-                if (fade <= 0) continue;
-                visual = 'collapsed-ghost';
-                alpha = 0.55 * fade;
-              }
-            }
-          }
-
-          quantumHazards.push({
+          const resolved = resolveQuantumBranchState(obs, branch, true, isFutureView, presentTime);
+          if (!resolved) continue;
+          hazards.push({
             zoneId: zone.id,
             kind: 'skimmer',
             cycleIndex: cand,
             branch,
             phase: 'active',
-            visual,
-            lethal,
-            alpha,
+            ...resolved,
             progress: travel > 0 ? elapsed / travel : 1,
             x,
             y,
@@ -485,54 +640,37 @@ export function evaluateWorld(
           ['a', spotA],
           ['b', spotB],
         ] as const) {
-          let visual: EvaluatedQuantumHazard['visual'] = 'superposed';
-          let lethal = !isDropping;
-          let alpha = 0.55;
-
-          if (obs) {
-            const isReal = obs.outcome === branch;
-            lethal = !isDropping && isReal;
-            if (isFutureView) {
-              if (isReal) {
-                visual = 'collapsed-real';
-                alpha = 1;
-              } else {
-                const fadeElapsed = Math.max(0, presentTime - obs.at);
-                const fade = Math.max(0, 1 - fadeElapsed / 0.3);
-                if (fade <= 0) continue;
-                visual = 'collapsed-ghost';
-                alpha = 0.55 * fade;
-              }
-            }
-          }
-
+          const resolved = resolveQuantumBranchState(
+            obs,
+            branch,
+            !isDropping,
+            isFutureView,
+            presentTime
+          );
+          if (!resolved) continue;
           if (isDropping) {
-            const boltY = topY + (floorY - topY - 18) * progress;
-            quantumHazards.push({
+            hazards.push({
               zoneId: zone.id,
               kind: 'strike',
               cycleIndex: cand,
               branch,
               phase,
-              visual,
+              ...resolved,
               lethal: false,
-              alpha,
               progress,
               x: spot.x + spot.w / 2 - 4,
-              y: boltY,
+              y: topY + (floorY - topY - 18) * progress,
               w: 8,
               h: 18,
             });
           } else {
-            quantumHazards.push({
+            hazards.push({
               zoneId: zone.id,
               kind: 'strike',
               cycleIndex: cand,
               branch,
               phase,
-              visual,
-              lethal,
-              alpha,
+              ...resolved,
               progress,
               x: spot.x + 2,
               y: topY,
@@ -545,15 +683,5 @@ export function evaluateWorld(
     }
   }
 
-  return {
-    localT,
-    platforms: level.platforms,
-    spikes: level.spikes,
-    bridges,
-    levers,
-    gates,
-    lasers,
-    movingPlatforms,
-    quantumHazards,
-  };
+  return hazards;
 }

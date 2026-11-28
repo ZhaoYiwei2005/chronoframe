@@ -13,7 +13,7 @@ import {
   TutorialTrigger,
   WorldEvent,
 } from '../shared/types';
-import { FutureCooldownStatus, InputState, WindowBounds, WorldSnapshot } from '../shared/protocol';
+import { InputState, WindowBounds, WorldSnapshot } from '../shared/protocol';
 import { resolveTimelineAt } from '../sync/overlap';
 import { ECHO_HEIGHT, ECHO_WIDTH, PHYSICS } from './constants';
 import { EvaluatedWorld, evaluateWorld, findObservableQuantumPair } from './timeline';
@@ -28,9 +28,6 @@ export interface PhysicsTransientState {
   hasCrossedPit: boolean;
   ridingPlatform: boolean;
   justRespawned: boolean;
-  futureBlackoutAt: number | null;
-  futureCooldownUntil: number;
-  lastObservedZoneId: string | null;
   reachedMidPad: boolean;
 }
 
@@ -45,9 +42,6 @@ export function createPhysicsState(): PhysicsTransientState {
     hasCrossedPit: false,
     ridingPlatform: false,
     justRespawned: false,
-    futureBlackoutAt: null,
-    futureCooldownUntil: 0,
-    lastObservedZoneId: null,
     reachedMidPad: false,
   };
 }
@@ -85,34 +79,37 @@ function getOrCreateTransientState(
   return state;
 }
 
-function buildFutureStatus(
-  level: LevelConfig,
-  state: PhysicsTransientState,
-  worldTime: number
-): FutureCooldownStatus | undefined {
-  const cooldownTotalSec = level.windows?.future?.cooldownSec;
-  if (!cooldownTotalSec || cooldownTotalSec <= 0) return undefined;
-  const coolingDown = state.futureCooldownUntil > worldTime;
-  return {
-    coolingDown,
-    remainingSec: coolingDown ? Math.max(0, state.futureCooldownUntil - worldTime) : 0,
-    cooldownTotalSec,
-    observedZoneId: state.lastObservedZoneId ?? undefined,
-  };
+function generateLaserSequence(level: LevelConfig, rng: () => number): number[] | undefined {
+  const firstSeq = level.laserSequences?.[0];
+  if (!firstSeq) return undefined;
+  const middleStart = 1;
+  const exitSlot = firstSeq.slotCount - 1;
+  const middleSlots: number[] = [];
+  for (let s = middleStart; s < exitSlot; s++) {
+    middleSlots.push(s);
+  }
+  const pool = [...middleSlots];
+  const seq: number[] = [];
+  for (let r = 0; r < firstSeq.rounds - 1; r++) {
+    if (pool.length === 0) {
+      pool.push(...middleSlots);
+    }
+    const pickIdx = Math.min(pool.length - 1, Math.floor(rng() * pool.length));
+    seq.push(pool.splice(pickIdx, 1)[0]);
+  }
+  seq.push(exitSlot);
+  return seq;
 }
 
 function filterEffectiveWindows(
   level: LevelConfig,
-  windows: Partial<Record<TimelineMode, WindowBounds>>,
-  state: PhysicsTransientState,
-  worldTime: number
+  windows: Partial<Record<TimelineMode, WindowBounds>>
 ): Partial<Record<TimelineMode, WindowBounds>> {
   const filtered: Partial<Record<TimelineMode, WindowBounds>> = {};
   for (const mode of ['past', 'present', 'future'] as const) {
     const win = windows[mode];
     if (!win) continue;
     if (!isWindowEnabled(level, mode)) continue;
-    if (mode === 'future' && state.futureCooldownUntil > worldTime) continue;
     filtered[mode] = win;
   }
   return filtered;
@@ -120,10 +117,10 @@ function filterEffectiveWindows(
 
 export function createInitialSnapshot(
   level: LevelConfig,
-  worldAnchor: { x: number; y: number }
+  worldAnchor: { x: number; y: number },
+  rng: () => number = Math.random
 ): WorldSnapshot {
   const startTut = level.tutorialSteps?.find((s) => s.trigger === 'START') ?? level.tutorialSteps?.[0];
-  const cooldownTotalSec = level.windows?.future?.cooldownSec;
   return {
     levelId: level.id,
     worldTime: 0,
@@ -140,10 +137,7 @@ export function createInitialSnapshot(
     activeTutorialId: startTut ? startTut.id : null,
     levelCleared: false,
     worldAnchor: { ...worldAnchor },
-    futureStatus:
-      cooldownTotalSec && cooldownTotalSec > 0
-        ? { coolingDown: false, remainingSec: 0, cooldownTotalSec }
-        : undefined,
+    laserSequence: generateLaserSequence(level, rng),
   };
 }
 
@@ -168,6 +162,61 @@ function ownerAtWorldPoint(
   resolveTimeline: typeof resolveTimelineAt
 ): TimelineMode {
   return resolveTimeline(worldAnchor.x + wx, worldAnchor.y + wy, windows);
+}
+
+/** Sample start/mid/end points within the overlap between an Echo axis span and a world rect. */
+function sampleAxisSpan(
+  echoPos: number,
+  echoSize: number,
+  rectPos: number,
+  rectSize: number,
+  inset = 2
+): number[] {
+  const overlapStart = Math.max(echoPos + inset, rectPos + 1);
+  const overlapEnd = Math.min(echoPos + echoSize - inset, rectPos + rectSize - 1);
+  return overlapStart <= overlapEnd
+    ? [overlapStart, (overlapStart + overlapEnd) / 2, overlapEnd]
+    : [clamp(echoPos + echoSize / 2, rectPos + 1, rectPos + rectSize - 1)];
+}
+
+/** Sample left/mid/right horizontal contact points within the Echo–rect overlap span. */
+function sampleXsForSpan(echoX: number, rect: Rect): number[] {
+  return sampleAxisSpan(echoX, ECHO_WIDTH, rect.x, rect.w, 2);
+}
+
+function isEchoTouchingOwnerHazard(
+  echo: WorldSnapshot['echo'],
+  hitbox: Rect,
+  worldAnchor: { x: number; y: number },
+  windows: Partial<Record<TimelineMode, WindowBounds>>,
+  resolveTimeline: typeof resolveTimelineAt,
+  isLethalInTimeline: (owner: TimelineMode) => boolean
+): boolean {
+  const sampleXs = sampleAxisSpan(echo.x, ECHO_WIDTH, hitbox.x, hitbox.w, 2);
+  const sampleYs = sampleAxisSpan(echo.y, ECHO_HEIGHT, hitbox.y, hitbox.h, 1);
+  for (const sx of sampleXs) {
+    for (const sy of sampleYs) {
+      const owner = ownerAtWorldPoint(sx, sy, worldAnchor, windows, resolveTimeline);
+      if (isLethalInTimeline(owner)) return true;
+    }
+  }
+  return false;
+}
+
+function resetTransientState(
+  state: PhysicsTransientState,
+  options: { keepBridgeCrumble: boolean; justRespawned: boolean }
+): void {
+  state.coyoteTimer = 0;
+  state.jumpBufferTimer = 0;
+  state.respawnTimer = 0;
+  if (!options.keepBridgeCrumble) {
+    state.hasSeenBridgeCrumble = false;
+  }
+  state.hasCrossedPit = false;
+  state.ridingPlatform = false;
+  state.justRespawned = options.justRespawned;
+  state.reachedMidPad = false;
 }
 
 function isTimelineOverRect(
@@ -211,17 +260,47 @@ function resolveActiveTutorialId(
   if ((level.quantumZones?.length ?? 0) > 0) {
     const obsZ1 = snapshot.eventLog.some((e) => e.type === 'PAIR_OBSERVED' && e.entityId === 'z1');
     const obsZ2 = snapshot.eventLog.some((e) => e.type === 'PAIR_OBSERVED' && e.entityId === 'z2');
+
     if (obsZ2 && byTrigger.has('FUTURE_OBSERVED_Z2')) {
       return byTrigger.get('FUTURE_OBSERVED_Z2')!;
     }
-    if (state.reachedMidPad && byTrigger.has('REACHED_MID_PAD')) {
+    if ((state.reachedMidPad || snapshot.echo.x >= 380) && byTrigger.has('REACHED_MID_PAD')) {
       return byTrigger.get('REACHED_MID_PAD')!;
-    }
-    if (obsZ1 && state.futureCooldownUntil > snapshot.worldTime && byTrigger.has('FUTURE_COOLDOWN_Z1')) {
-      return byTrigger.get('FUTURE_COOLDOWN_Z1')!;
     }
     if (obsZ1 && byTrigger.has('FUTURE_OBSERVED_Z1')) {
       return byTrigger.get('FUTURE_OBSERVED_Z1')!;
+    }
+  }
+
+  if ((level.laserSequences?.length ?? 0) > 0) {
+    const seq = level.laserSequences![0];
+    const totalRect: Rect = {
+      x: seq.x,
+      y: seq.y,
+      w: seq.slotWidth * seq.slotCount,
+      h: seq.height,
+    };
+    const lockCloseTime = seq.initialLockSec + seq.moveSec;
+    if (
+      snapshot.worldTime >= lockCloseTime &&
+      snapshot.echo.x + ECHO_WIDTH <= seq.x + seq.slotWidth &&
+      byTrigger.has('LOCKED_OUTSIDE')
+    ) {
+      return byTrigger.get('LOCKED_OUTSIDE')!;
+    }
+    const finalStart = seq.initialLockSec + (seq.rounds - 1) * (seq.moveSec + seq.holdSec);
+    if (snapshot.worldTime >= finalStart && byTrigger.has('FINAL_ROUND_OPEN')) {
+      return byTrigger.get('FINAL_ROUND_OPEN')!;
+    }
+    const round2Start = seq.initialLockSec + (seq.moveSec + seq.holdSec);
+    if (snapshot.worldTime >= round2Start && byTrigger.has('ROUND_1_SAFE')) {
+      return byTrigger.get('ROUND_1_SAFE')!;
+    }
+    if (
+      isTimelineOverRect('future', totalRect, snapshot.worldAnchor, windows) &&
+      byTrigger.has('FUTURE_OVER_LASERS')
+    ) {
+      return byTrigger.get('FUTURE_OVER_LASERS')!;
     }
   }
 
@@ -289,18 +368,18 @@ function resolveActiveTutorialId(
 function evaluateAllTimelines(
   level: LevelConfig,
   worldTime: number,
-  eventLog: WorldEvent[]
+  eventLog: WorldEvent[],
+  laserSequence?: number[]
 ): Record<TimelineMode, EvaluatedWorld> {
   return {
     past: evaluateWorld(level, worldTime + getTimelineOffset(level, 'past'), eventLog, {
-      worldTime,
+      laserSequence,
     }),
     present: evaluateWorld(level, worldTime + getTimelineOffset(level, 'present'), eventLog, {
-      worldTime,
+      laserSequence,
     }),
     future: evaluateWorld(level, worldTime + getTimelineOffset(level, 'future'), eventLog, {
-      isFutureView: true,
-      worldTime,
+      laserSequence,
     }),
   };
 }
@@ -342,36 +421,38 @@ function findSupportingBridgeIds(
   worldAnchor: { x: number; y: number },
   windows: Partial<Record<TimelineMode, WindowBounds>>,
   resolveTimeline: typeof resolveTimelineAt
-): { supportTopY: number | null; touchedBridgeIds: string[] } {
+): { supportTopY: number | null; touchedBridges: Array<{ id: string; owner: TimelineMode }> } {
   let supportTopY: number | null = null;
-  const touchedBridgeIds: string[] = [];
+  const touchedBridges: Array<{ id: string; owner: TimelineMode }> = [];
 
   for (let i = 0; i < level.brittleBridges.length; i++) {
     const bridge = level.brittleBridges[i];
     if (echoX + ECHO_WIDTH <= bridge.x || echoX >= bridge.x + bridge.w) continue;
     if (prevBottom > bridge.y + 6 || nextBottom < bridge.y) continue;
 
-    const overlapLeft = Math.max(echoX + 2, bridge.x + 1);
-    const overlapRight = Math.min(echoX + ECHO_WIDTH - 2, bridge.x + bridge.w - 1);
-    const sampleXs =
-      overlapLeft <= overlapRight
-        ? [overlapLeft, (overlapLeft + overlapRight) / 2, overlapRight]
-        : [clamp(echoX + ECHO_WIDTH / 2, bridge.x + 1, bridge.x + bridge.w - 1)];
+    const sampleXs = sampleXsForSpan(echoX, bridge);
 
-    const isSolidUnderEcho = sampleXs.some((sx) => {
+    let touchingOwner: TimelineMode | null = null;
+    for (const sx of sampleXs) {
       const owner = ownerAtWorldPoint(sx, bridge.y + 2, worldAnchor, windows, resolveTimeline);
-      return worlds[owner].bridges[i].solid;
-    });
+      if (!worlds[owner].bridges[i].solid) continue;
+      if (
+        touchingOwner === null ||
+        getTimelineOffset(level, owner) > getTimelineOffset(level, touchingOwner)
+      ) {
+        touchingOwner = owner;
+      }
+    }
 
-    if (isSolidUnderEcho) {
+    if (touchingOwner !== null) {
       if (supportTopY === null || bridge.y < supportTopY) {
         supportTopY = bridge.y;
       }
-      touchedBridgeIds.push(bridge.id);
+      touchedBridges.push({ id: bridge.id, owner: touchingOwner });
     }
   }
 
-  return { supportTopY, touchedBridgeIds };
+  return { supportTopY, touchedBridges };
 }
 
 interface SupportingMover {
@@ -403,12 +484,7 @@ function findSupportingMovingPlatform(
       if (echoX + ECHO_WIDTH <= mp.x || echoX >= mp.x + mp.w) continue;
       if (prevBottom > mp.y + 8 || nextBottom < mp.y) continue;
 
-      const overlapLeft = Math.max(echoX + 2, mp.x + 1);
-      const overlapRight = Math.min(echoX + ECHO_WIDTH - 2, mp.x + mp.w - 1);
-      const sampleXs =
-        overlapLeft <= overlapRight
-          ? [overlapLeft, (overlapLeft + overlapRight) / 2, overlapRight]
-          : [clamp(echoX + ECHO_WIDTH / 2, mp.x + 1, mp.x + mp.w - 1)];
+      const sampleXs = sampleXsForSpan(echoX, mp);
 
       const isOwnedByTimeline = sampleXs.some(
         (sx) => ownerAtWorldPoint(sx, mp.y + 2, worldAnchor, windows, resolveTimeline) === tl
@@ -422,6 +498,109 @@ function findSupportingMovingPlatform(
   }
 
   return best;
+}
+
+function checkHazardHit(
+  level: LevelConfig,
+  echo: WorldSnapshot['echo'],
+  echoRect: Rect,
+  worlds: Record<TimelineMode, EvaluatedWorld>,
+  worldAnchor: { x: number; y: number },
+  effectiveWindows: Partial<Record<TimelineMode, WindowBounds>>,
+  resolveTimeline: typeof resolveTimelineAt
+): boolean {
+  if (echo.y > level.worldHeight + 40) return true;
+
+  for (const spike of level.spikes) {
+    const spikeHitbox: Rect = {
+      x: spike.x + PHYSICS.SPIKE_INSET_X,
+      y: spike.y + PHYSICS.SPIKE_INSET_TOP,
+      w: Math.max(2, spike.w - PHYSICS.SPIKE_INSET_X * 2),
+      h: Math.max(2, spike.h - PHYSICS.SPIKE_INSET_TOP),
+    };
+    if (rectsOverlap(echoRect, spikeHitbox)) return true;
+  }
+
+  for (let i = 0; i < level.lasers.length; i++) {
+    const laser = level.lasers[i];
+    const beamRect: Rect = {
+      x: laser.x - PHYSICS.LASER_BEAM_HALF_WIDTH,
+      y: laser.y,
+      w: PHYSICS.LASER_BEAM_HALF_WIDTH * 2,
+      h: laser.height,
+    };
+    if (!rectsOverlap(echoRect, beamRect)) continue;
+    if (
+      isEchoTouchingOwnerHazard(
+        echo,
+        beamRect,
+        worldAnchor,
+        effectiveWindows,
+        resolveTimeline,
+        (owner) => worlds[owner].lasers[i].lethal
+      )
+    ) {
+      return true;
+    }
+  }
+
+  // Sequential 5-laser bays resolve across the full Echo body against each owning timeline
+  for (let sIdx = 0; sIdx < worlds.present.laserSequences.length; sIdx++) {
+    const presentSeq = worlds.present.laserSequences[sIdx];
+    for (let slotIdx = 0; slotIdx < presentSeq.slots.length; slotIdx++) {
+      const slot = presentSeq.slots[slotIdx];
+      const bayHitbox: Rect = {
+        x: slot.x + 6,
+        y: slot.y,
+        w: Math.max(4, slot.w - 12),
+        h: slot.h,
+      };
+      if (!rectsOverlap(echoRect, bayHitbox)) continue;
+      if (
+        isEchoTouchingOwnerHazard(
+          echo,
+          bayHitbox,
+          worldAnchor,
+          effectiveWindows,
+          resolveTimeline,
+          (owner) => worlds[owner].laserSequences[sIdx]?.slots[slotIdx]?.active ?? false
+        )
+      ) {
+        return true;
+      }
+    }
+  }
+
+  // Quantum hazards (Zone 1 skimmers & Zone 2 strikes) resolve across full Echo body
+  for (const tl of ['past', 'present', 'future'] as const) {
+    if (tl !== 'present' && !effectiveWindows[tl]) continue;
+    for (const qh of worlds[tl].quantumHazards) {
+      if (!qh.lethal) continue;
+      const padX = qh.kind === 'strike' ? 4 : 2;
+      const padY = 2;
+      const qhHitbox: Rect = {
+        x: qh.x + padX,
+        y: qh.y + padY,
+        w: Math.max(2, qh.w - padX * 2),
+        h: Math.max(2, qh.h - padY * 2),
+      };
+      if (!rectsOverlap(echoRect, qhHitbox)) continue;
+      if (
+        isEchoTouchingOwnerHazard(
+          echo,
+          qhHitbox,
+          worldAnchor,
+          effectiveWindows,
+          resolveTimeline,
+          (owner) => owner === tl
+        )
+      ) {
+        return true;
+      }
+    }
+  }
+
+  return false;
 }
 
 function stepFixedTick(
@@ -440,26 +619,16 @@ function stepFixedTick(
   state.prevRestartInput = input.restart;
 
   if (restartPressed) {
-    state.coyoteTimer = 0;
-    state.jumpBufferTimer = 0;
-    state.respawnTimer = 0;
-    state.hasSeenBridgeCrumble = false;
-    state.hasCrossedPit = false;
-    state.ridingPlatform = false;
-    state.justRespawned = false;
-    state.futureBlackoutAt = null;
-    state.futureCooldownUntil = 0;
-    state.lastObservedZoneId = null;
-    state.reachedMidPad = false;
-    return createInitialSnapshot(level, snapshot.worldAnchor);
+    resetTransientState(state, { keepBridgeCrumble: false, justRespawned: false });
+    return createInitialSnapshot(level, snapshot.worldAnchor, rng);
   }
 
+  const effectiveWindows = filterEffectiveWindows(level, windows);
+
   if (snapshot.levelCleared) {
-    const activeWins = filterEffectiveWindows(level, windows, state, snapshot.worldTime);
     return {
       ...snapshot,
-      activeTutorialId: resolveActiveTutorialId(level, snapshot, state, activeWins),
-      futureStatus: buildFutureStatus(level, state, snapshot.worldTime),
+      activeTutorialId: resolveActiveTutorialId(level, snapshot, state, effectiveWindows),
     };
   }
 
@@ -470,16 +639,7 @@ function stepFixedTick(
   if (snapshot.echo.dead) {
     state.respawnTimer -= dt;
     if (state.respawnTimer <= 0) {
-      state.coyoteTimer = 0;
-      state.jumpBufferTimer = 0;
-      state.respawnTimer = 0;
-      state.hasCrossedPit = false;
-      state.ridingPlatform = false;
-      state.justRespawned = true;
-      state.futureBlackoutAt = null;
-      state.futureCooldownUntil = 0;
-      state.lastObservedZoneId = null;
-      state.reachedMidPad = false;
+      resetTransientState(state, { keepBridgeCrumble: true, justRespawned: true });
       const respawned: WorldSnapshot = {
         ...snapshot,
         worldTime: 0,
@@ -493,56 +653,37 @@ function stepFixedTick(
           dead: false,
         },
         eventLog: [],
-        futureStatus: buildFutureStatus(level, state, 0),
+        laserSequence: generateLaserSequence(level, rng),
       };
-      const respawnWins = filterEffectiveWindows(level, windows, state, 0);
-      respawned.activeTutorialId = resolveActiveTutorialId(level, respawned, state, respawnWins);
+      respawned.activeTutorialId = resolveActiveTutorialId(level, respawned, state, effectiveWindows);
       return respawned;
     }
 
-    const activeWins = filterEffectiveWindows(level, windows, state, nextWorldTime);
     const waiting: WorldSnapshot = {
       ...snapshot,
       worldTime: nextWorldTime,
-      activeTutorialId: resolveActiveTutorialId(level, snapshot, state, activeWins),
-      futureStatus: buildFutureStatus(level, state, nextWorldTime),
+      activeTutorialId: resolveActiveTutorialId(level, snapshot, state, effectiveWindows),
     };
     return waiting;
   }
 
-  // Quantum FUTURE observation & cooldown lifecycle (Level 3)
-  if ((level.quantumZones?.length ?? 0) > 0 && isWindowEnabled(level, 'future')) {
-    if (state.futureBlackoutAt !== null && nextWorldTime >= state.futureBlackoutAt) {
-      const cooldownSec = level.windows?.future?.cooldownSec ?? 4.0;
-      state.futureBlackoutAt = null;
-      state.futureCooldownUntil = nextWorldTime + cooldownSec;
-    } else if (
-      state.futureBlackoutAt === null &&
-      state.futureCooldownUntil <= nextWorldTime &&
-      windows.future
-    ) {
-      const futureLocalT = nextWorldTime + getTimelineOffset(level, 'future');
-      for (const zone of level.quantumZones!) {
-        if (!isTimelineOverRect('future', zone, snapshot.worldAnchor, windows)) continue;
-        const observable = findObservableQuantumPair(zone, futureLocalT, eventLog);
-        if (!observable) continue;
-        const outcome: 'a' | 'b' = rng() < 0.5 ? 'a' : 'b';
-        eventLog.push({
-          type: 'PAIR_OBSERVED',
-          entityId: zone.id,
-          cycleIndex: observable.cycleIndex,
-          outcome,
-          at: nextWorldTime,
-        });
-        const postObserveSec = level.windows?.future?.postObserveSec ?? 1.0;
-        state.futureBlackoutAt = nextWorldTime + postObserveSec;
-        state.lastObservedZoneId = zone.id;
-        break;
-      }
+  // Quantum FUTURE observation: dragging FUTURE over a quantum zone collapses upcoming pairs
+  if ((level.quantumZones?.length ?? 0) > 0 && isWindowEnabled(level, 'future') && effectiveWindows.future) {
+    const futureLocalT = nextWorldTime + getTimelineOffset(level, 'future');
+    for (const zone of level.quantumZones!) {
+      if (!isTimelineOverRect('future', zone, snapshot.worldAnchor, effectiveWindows)) continue;
+      const observable = findObservableQuantumPair(zone, futureLocalT, eventLog);
+      if (!observable) continue;
+      const outcome: 'a' | 'b' = rng() < 0.5 ? 'a' : 'b';
+      eventLog.push({
+        type: 'PAIR_OBSERVED',
+        entityId: zone.id,
+        cycleIndex: observable.cycleIndex,
+        outcome,
+        at: nextWorldTime,
+      });
     }
   }
-
-  const effectiveWindows = filterEffectiveWindows(level, windows, state, nextWorldTime);
 
   // Prune stale bridge crumble event only if Echo backed off to left side and Past finished crumbling
   eventLog = eventLog.filter((evt) => {
@@ -559,8 +700,9 @@ function stepFixedTick(
     return !(expiredPastGrace && echoStillLeft);
   });
 
-  const prevWorlds = evaluateAllTimelines(level, snapshot.worldTime, eventLog);
-  const worlds = evaluateAllTimelines(level, nextWorldTime, eventLog);
+  const laserSequence = snapshot.laserSequence ?? generateLaserSequence(level, rng);
+  const prevWorlds = evaluateAllTimelines(level, snapshot.worldTime, eventLog, laserSequence);
+  const worlds = evaluateAllTimelines(level, nextWorldTime, eventLog, laserSequence);
 
   // Track if Echo has seen a bridge crumble in Present
   if (worlds.present.bridges.some((b) => b.state === 'crumbled')) {
@@ -687,7 +829,7 @@ function stepFixedTick(
   // Top-solid Brittle Bridges and Moving Platforms (overlap-aware per foot contact)
   if (echo.vy >= 0) {
     const nextBottom = nextY + ECHO_HEIGHT;
-    const { supportTopY: bridgeTopY, touchedBridgeIds } = findSupportingBridgeIds(
+    const { supportTopY: bridgeTopY, touchedBridges } = findSupportingBridgeIds(
       level,
       worlds,
       echo.x,
@@ -723,15 +865,17 @@ function stepFixedTick(
       echo.vy = 0;
       grounded = true;
 
-      for (const bridgeId of touchedBridgeIds) {
+      for (const { id: bridgeId, owner } of touchedBridges) {
         const alreadyTouched = eventLog.some(
           (evt) => evt.type === 'BRIDGE_TOUCHED' && evt.entityId === bridgeId
         );
         if (!alreadyTouched) {
+          // Record touch in the timeline where Echo actually stepped on the bridge so
+          // stepping directly inside PAST still crumbles in crumbleDelay (0.3s).
           eventLog.push({
             type: 'BRIDGE_TOUCHED',
             entityId: bridgeId,
-            at: nextWorldTime,
+            at: nextWorldTime + getTimelineOffset(level, owner),
           });
         }
       }
@@ -768,14 +912,6 @@ function stepFixedTick(
     }
   }
 
-  if ((level.quantumZones?.length ?? 0) >= 2 && echo.grounded) {
-    const z1 = level.quantumZones![0];
-    const z2 = level.quantumZones![1];
-    if (echo.x >= z1.x + z1.w && echo.x + ECHO_WIDTH <= z2.x) {
-      state.reachedMidPad = true;
-    }
-  }
-
   // Lever interaction
   for (const lever of level.levers) {
     const leverHitbox: Rect = {
@@ -797,80 +933,19 @@ function stepFixedTick(
     }
   }
 
-  // Hazards: Spikes, Lasers, Quantum Hazards, Out-of-bounds
-  let hitHazard = echo.y > level.worldHeight + 40;
-
-  if (!hitHazard) {
-    for (const spike of level.spikes) {
-      const spikeHitbox: Rect = {
-        x: spike.x + PHYSICS.SPIKE_INSET_X,
-        y: spike.y + PHYSICS.SPIKE_INSET_TOP,
-        w: Math.max(2, spike.w - PHYSICS.SPIKE_INSET_X * 2),
-        h: Math.max(2, spike.h - PHYSICS.SPIKE_INSET_TOP),
-      };
-      if (rectsOverlap(echoRect, spikeHitbox)) {
-        hitHazard = true;
-        break;
-      }
-    }
+  if ((level.quantumZones?.length ?? 0) > 0 && echo.x >= 380) {
+    state.reachedMidPad = true;
   }
 
-  if (!hitHazard) {
-    for (let i = 0; i < level.lasers.length; i++) {
-      const laser = level.lasers[i];
-      const beamRect: Rect = {
-        x: laser.x - PHYSICS.LASER_BEAM_HALF_WIDTH,
-        y: laser.y,
-        w: PHYSICS.LASER_BEAM_HALF_WIDTH * 2,
-        h: laser.height,
-      };
-      if (!rectsOverlap(echoRect, beamRect)) continue;
-      const sampleY = clamp(echo.y + ECHO_HEIGHT / 2, laser.y + 1, laser.y + laser.height - 1);
-      const owner = ownerAtWorldPoint(
-        laser.x,
-        sampleY,
-        snapshot.worldAnchor,
-        effectiveWindows,
-        resolveTimeline
-      );
-      if (worlds[owner].lasers[i].lethal) {
-        hitHazard = true;
-        break;
-      }
-    }
-  }
-
-  if (!hitHazard && (level.quantumZones?.length ?? 0) > 0) {
-    for (const tl of ['past', 'present', 'future'] as const) {
-      if (tl !== 'present' && !effectiveWindows[tl]) continue;
-      for (const qh of worlds[tl].quantumHazards) {
-        if (!qh.lethal) continue;
-        const padX = qh.kind === 'strike' ? 4 : 2;
-        const padY = 2;
-        const qhHitbox: Rect = {
-          x: qh.x + padX,
-          y: qh.y + padY,
-          w: Math.max(2, qh.w - padX * 2),
-          h: Math.max(2, qh.h - padY * 2),
-        };
-        if (!rectsOverlap(echoRect, qhHitbox)) continue;
-        const sampleX = clamp(echo.x + ECHO_WIDTH / 2, qhHitbox.x, qhHitbox.x + qhHitbox.w);
-        const sampleY = clamp(echo.y + ECHO_HEIGHT / 2, qhHitbox.y, qhHitbox.y + qhHitbox.h);
-        const owner = ownerAtWorldPoint(
-          sampleX,
-          sampleY,
-          snapshot.worldAnchor,
-          effectiveWindows,
-          resolveTimeline
-        );
-        if (owner === tl) {
-          hitHazard = true;
-          break;
-        }
-      }
-      if (hitHazard) break;
-    }
-  }
+  const hitHazard = checkHazardHit(
+    level,
+    echo,
+    echoRect,
+    worlds,
+    snapshot.worldAnchor,
+    effectiveWindows,
+    resolveTimeline
+  );
 
   if (hitHazard) {
     echo.dead = true;
@@ -880,14 +955,16 @@ function stepFixedTick(
     state.respawnTimer = PHYSICS.RESPAWN_DELAY;
   }
 
-  // Win condition: SYNC CORE Portal
+  // Win condition: SYNC CORE Portal (disappears once portalExpireSec elapses)
+  const portalActive =
+    level.portalExpireSec === undefined || nextWorldTime < level.portalExpireSec;
   const portalHitbox: Rect = {
     x: level.portal.x + PHYSICS.PORTAL_INSET,
     y: level.portal.y + PHYSICS.PORTAL_INSET,
     w: Math.max(4, level.portal.w - PHYSICS.PORTAL_INSET * 2),
     h: Math.max(4, level.portal.h - PHYSICS.PORTAL_INSET * 2),
   };
-  const levelCleared = !echo.dead && rectsOverlap(echoRect, portalHitbox);
+  const levelCleared = portalActive && !echo.dead && rectsOverlap(echoRect, portalHitbox);
 
   const nextSnapshot: WorldSnapshot = {
     ...snapshot,
@@ -895,7 +972,7 @@ function stepFixedTick(
     echo,
     eventLog,
     levelCleared,
-    futureStatus: buildFutureStatus(level, state, nextWorldTime),
+    laserSequence,
   };
   nextSnapshot.activeTutorialId = resolveActiveTutorialId(
     level,
@@ -920,11 +997,10 @@ export function stepPhysics(
   const clampedDt = Math.max(0, Math.min(PHYSICS.MAX_FRAME_DT, dt));
 
   if (clampedDt === 0) {
-    const activeWins = filterEffectiveWindows(level, windows, state, snapshot.worldTime);
+    const activeWins = filterEffectiveWindows(level, windows);
     return {
       ...snapshot,
       activeTutorialId: resolveActiveTutorialId(level, snapshot, state, activeWins),
-      futureStatus: buildFutureStatus(level, state, snapshot.worldTime),
     };
   }
 

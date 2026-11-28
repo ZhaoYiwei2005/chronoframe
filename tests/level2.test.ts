@@ -128,13 +128,33 @@ describe('Level 2: Missed Ride', () => {
     );
   });
 
-  test('full Level 2 playthrough: board in PAST, drag PAST along, and clear into SYNC CORE', () => {
+  test('SYNC CORE expires at exact 4.8s timer on level2 so reaching portal >= 4.8s cannot win', () => {
+    assert.equal(level2.portalExpireSec, 4.8);
     const state = createPhysicsState();
     let snap = createInitialSnapshot(level2, ANCHOR);
+    const windows: Partial<Record<TimelineMode, WindowBounds>> = {
+      present: makeWindow('present', 0, 0, 720, 480, 100),
+    };
+
+    // Place Echo right inside portal coordinates before 4.8s -> wins!
+    const earlySnap = { ...snap, worldTime: 4.7, echo: { ...snap.echo, x: 675, y: 280, grounded: true } };
+    const earlyNext = stepPhysics(earlySnap, level2, EMPTY_INPUT, windows, FIXED_STEP_SECONDS, createPhysicsState());
+    assert.equal(earlyNext.levelCleared, true, 'portal is still active before 4.8s');
+
+    // Place Echo right inside portal coordinates at/after 4.8s -> SYNC CORE gone, cannot win!
+    const lateSnap = { ...snap, worldTime: 4.8, echo: { ...snap.echo, x: 675, y: 280, grounded: true } };
+    const lateNext = stepPhysics(lateSnap, level2, EMPTY_INPUT, windows, FIXED_STEP_SECONDS, state);
+    assert.equal(lateNext.levelCleared, false, 'SYNC CORE disappears after 4.8s and player cannot win');
+  });
+
+  test('full Level 2 ride mechanic: board in PAST, drag PAST along, and reach far ledge', () => {
+    // Verify ride physics and tutorial progression cleanly across the pit
+    const untimedLevel2 = { ...level2, portalExpireSec: undefined };
+    const state = createPhysicsState();
+    let snap = createInitialSnapshot(untimedLevel2, ANCHOR);
     const visitedTutorials = new Set<string>();
     if (snap.activeTutorialId) visitedTutorials.add(snap.activeTutorialId);
 
-    // Wait 1.5s, then place 260x260 PAST over the dock (x=100..360), board, and track Echo with PAST
     for (let tick = 0; tick < 900; tick++) {
       const t = snap.worldTime;
       const pastX = t < 1.5 ? -360 : Math.max(100, Math.min(480, snap.echo.x - 100));
@@ -151,12 +171,11 @@ describe('Level 2: Missed Ride', () => {
               ? { ...EMPTY_INPUT, right: true, jump: true }
               : { ...EMPTY_INPUT, right: true };
         } else if (snap.echo.x >= 565 && t >= 8.5) {
-          // Ride reached the far ledge: step smoothly onto right-ledge and into SYNC CORE
           input = { ...EMPTY_INPUT, right: true };
         }
       }
 
-      snap = stepPhysics(snap, level2, input, windows, FIXED_STEP_SECONDS, state);
+      snap = stepPhysics(snap, untimedLevel2, input, windows, FIXED_STEP_SECONDS, state);
       if (snap.activeTutorialId) visitedTutorials.add(snap.activeTutorialId);
       assert.equal(snap.echo.dead, false, `Echo should not die during guided playthrough (t=${t.toFixed(2)})`);
       if (snap.levelCleared) break;
