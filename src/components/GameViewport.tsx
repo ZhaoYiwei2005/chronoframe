@@ -11,6 +11,8 @@ import type { LevelConfig, TimelineMode } from '../shared/types';
 import type { InputState, WindowBounds, WorldSnapshot } from '../shared/protocol';
 import { LEVELS, getLevelById } from '../levels';
 import { createInitialSnapshot, renderFrame, stepPhysics } from '../engine';
+import { preloadTempleBackdrop } from '../engine/templeArt';
+import './templeViewport.css';
 import {
   launchWindow,
   startSync,
@@ -35,28 +37,22 @@ interface HudState {
 
 const MODE_META: Record<
   TimelineMode,
-  { title: string; offsetText: string; textClass: string; dotClass: string; borderClass: string }
+  { title: string; offsetText: string; textClass: string }
 > = {
   past: {
     title: 'PAST',
     offsetText: '-2.00s',
     textClass: 'text-past',
-    dotClass: 'bg-past',
-    borderClass: 'border-past/35',
   },
   present: {
     title: 'PRESENT',
     offsetText: '0.00s',
     textClass: 'text-present',
-    dotClass: 'bg-present',
-    borderClass: 'border-present/35',
   },
   future: {
     title: 'FUTURE',
     offsetText: '+4.00s',
     textClass: 'text-future',
-    dotClass: 'bg-future',
-    borderClass: 'border-future/35',
   },
 };
 
@@ -177,7 +173,11 @@ export function GameViewport({ mode }: GameViewportProps) {
       ...snap,
       worldAnchor: computeCenteredAnchor(levelRef.current, bounds),
     };
-    renderFrame(ctx, mode, levelRef.current, centeredSnap, bounds);
+    let cancelled = false;
+    void preloadTempleBackdrop().then(() => {
+      if (!cancelled) renderFrame(ctx, mode, levelRef.current, centeredSnap, bounds);
+    });
+    return () => { cancelled = true; };
   }, [mode]);
 
   // Live multi-window sync + 60 FPS viewport loop
@@ -300,27 +300,20 @@ export function GameViewport({ mode }: GameViewportProps) {
     mode === 'present' ? missingModes.filter((m) => m !== 'present') : [];
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-base select-none">
+    <div data-timeline={mode} className="temple-viewport relative h-screen w-screen overflow-hidden select-none">
       {/* Full-bleed desktop-aligned canvas (0px viewport offset) */}
       <canvas ref={canvasRef} className="absolute inset-0 block h-full w-full" />
 
-      {/* Top frosted title strip matching ui-design.mp4 */}
-      <header
-        className={`cf-glass pointer-events-none absolute inset-x-0 top-0 z-10 flex h-8 items-center justify-between border-x-0 border-t-0 px-3 ${meta.borderClass}`}
-      >
-        <div className="flex items-center gap-1.5">
-          <span className={`h-2 w-2 rounded-full ${meta.dotClass}`} />
-          <span className="hidden font-mono text-[10px] uppercase tracking-[0.16em] text-ink-muted sm:inline">
-            {currentLevel.name}
+      <header className="temple-viewport-chrome pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-2 px-4">
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="temple-mode-dot h-2 w-2 rounded-full" />
+          <span className="font-mono text-[13px] tabular-nums">
+            {meta.title} &nbsp; {meta.offsetText}
           </span>
         </div>
-
-        <div className={`font-mono text-[11px] font-semibold tracking-[0.2em] ${meta.textClass}`}>
-          {meta.title} &nbsp; {meta.offsetText}
-        </div>
-
-        <div className="rounded-full border border-line bg-white/80 px-2.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-ink">
-          {formatClock(localClock)}
+        <div className="flex min-w-0 items-center gap-3 font-mono text-[10px] tabular-nums">
+          <span className="hidden truncate sm:inline">{currentLevel.name}</span>
+          <span>{formatClock(localClock)}</span>
         </div>
       </header>
 
