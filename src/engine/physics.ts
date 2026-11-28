@@ -154,13 +154,24 @@ function resolveActiveTutorialId(
   }
 
   const leverPulled = snapshot.eventLog.some((e) => e.type === 'LEVER_PULLED');
-  if (leverPulled) {
-    const futureOverGate = level.gates.some((gate) =>
-      isTimelineOverRect('future', gate, snapshot.worldAnchor, windows)
+  const futureOverTarget =
+    level.gates.some((gate) => isTimelineOverRect('future', gate, snapshot.worldAnchor, windows)) ||
+    level.lasers.some(
+      (laser) =>
+        laser.futureOnly &&
+        isTimelineOverRect(
+          'future',
+          { x: laser.x - 10, y: laser.y, w: 20, h: laser.height },
+          snapshot.worldAnchor,
+          windows
+        )
     );
-    if (futureOverGate && byTrigger.has('FUTURE_OVER_GATE')) {
-      return byTrigger.get('FUTURE_OVER_GATE')!;
-    }
+
+  if (state.hasCrossedPit && futureOverTarget && byTrigger.has('FUTURE_OVER_GATE')) {
+    return byTrigger.get('FUTURE_OVER_GATE')!;
+  }
+
+  if (leverPulled) {
     if (byTrigger.has('LEVER_PULLED')) {
       return byTrigger.get('LEVER_PULLED')!;
     }
@@ -170,9 +181,10 @@ function resolveActiveTutorialId(
     return byTrigger.get('CROSSED_PIT')!;
   }
 
-  const pastOverPit = level.brittleBridges.some((bridge) =>
-    isTimelineOverRect('past', bridge, snapshot.worldAnchor, windows)
-  );
+  const firstBridge = level.brittleBridges[0];
+  const pastOverPit = firstBridge
+    ? isTimelineOverRect('past', firstBridge, snapshot.worldAnchor, windows)
+    : false;
   if (state.hasSeenBridgeCrumble && pastOverPit && byTrigger.has('PAST_OVER_PIT')) {
     return byTrigger.get('PAST_OVER_PIT')!;
   }
@@ -190,9 +202,9 @@ function evaluateAllTimelines(
   eventLog: WorldEvent[]
 ): Record<TimelineMode, EvaluatedWorld> {
   return {
-    past: evaluateWorld(level, worldTime + TIMELINE_OFFSET_SEC.past, eventLog),
-    present: evaluateWorld(level, worldTime + TIMELINE_OFFSET_SEC.present, eventLog),
-    future: evaluateWorld(level, worldTime + TIMELINE_OFFSET_SEC.future, eventLog),
+    past: evaluateWorld(level, worldTime + TIMELINE_OFFSET_SEC.past, eventLog, 'past'),
+    present: evaluateWorld(level, worldTime + TIMELINE_OFFSET_SEC.present, eventLog, 'present'),
+    future: evaluateWorld(level, worldTime + TIMELINE_OFFSET_SEC.future, eventLog, 'future'),
   };
 }
 
@@ -482,10 +494,10 @@ function stepFixedTick(
 
   const echoRect: Rect = { x: echo.x, y: echo.y, w: ECHO_WIDTH, h: ECHO_HEIGHT };
 
-  // Track crossing the pit onto the right ledge
+  // Track crossing the first pit onto the middle/right ledge
   if (level.brittleBridges.length > 0) {
-    const maxBridgeRight = Math.max(...level.brittleBridges.map((b) => b.x + b.w));
-    if (echo.x >= maxBridgeRight - 4 && echo.grounded) {
+    const firstBridgeRight = Math.min(...level.brittleBridges.map((b) => b.x + b.w));
+    if (echo.x >= firstBridgeRight - 4 && echo.grounded) {
       state.hasCrossedPit = true;
     }
   }
