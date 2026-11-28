@@ -26,12 +26,21 @@ export const level1: LevelConfig = {
   lasers: [
     {
       id: 'laser-1',
-      x: 505,
+      x: 496,
       y: 110,
       height: 210,
-      period: 4.5,
-      fireDuration: 0.7,
-      phaseOffset: 1.5,
+      period: 6.0,
+      fireDuration: 4.0,
+      phaseOffset: 0.0,
+    },
+    {
+      id: 'laser-2',
+      x: 524,
+      y: 110,
+      height: 210,
+      period: 6.0,
+      fireDuration: 4.0,
+      phaseOffset: 4.0,
     },
   ],
   tutorialSteps: [
@@ -61,7 +70,7 @@ export const level1: LevelConfig = {
       id: 'tut-5',
       trigger: 'LEVER_PULLED',
       message:
-        "Don't wait! Drag violet FUTURE.exe (+2.0s) over the gate — it's already open there! Watch the dashed laser warning.",
+        "Drag violet FUTURE.exe (+2.0s) over the second laser and gate — it syncs the lasers and opens the gate early!",
       highlightWindow: 'future',
     },
     {
