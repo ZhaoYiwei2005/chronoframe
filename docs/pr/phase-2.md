@@ -1,10 +1,14 @@
-完成 Milestone 1 的 P1 桌面坐标和时间线归属部分。重叠点按最近聚焦时间选择覆盖窗口；聚焦时间相同时固定采用 FUTURE → PAST → PRESENT 的优先级，使结果不受对象键顺序影响。
+# Phase 2: Desktop coordinates and timeline ownership
 
-- 增加 `isPointInWindow()`，采用左/上包含、右/下不包含的边界规则；无人覆盖时默认 PRESENT。
-- 保留无面积交集返回 `null` 的行为。
-- 仅在横向 chrome 宽度差为 0–32px 时估算边框，避免侧边停靠 DevTools 造成巨大横向偏差。
-- 增加集中式视口校准接口，拒绝非有限偏移，并避免调用方修改内部校准状态。
+Historical phase record. The delivery target is one consolidated PR from `feat/xiawuuu-sync` to `main` covering all six phases.
 
-验证：`node tests/run.mjs overlap viewport windowManager`，累计 32 项通过；`npm run build` 通过。
+Implemented the P1 desktop-coordinate and timeline-ownership logic for Milestone 1. At an overlapping point, the most recently focused covering window wins. Equal focus timestamps use the fixed FUTURE → PAST → PRESENT priority, independent of object key order.
 
-本 PR 以前一阶段分支 `feat/xiawuuu-sync-stage-1` 为基线，仅包含阶段 2 提交 `b7fb7d5`。聚焦时间初始化和失联窗口移除由后续 runtime 阶段实现；底部停靠 DevTools 仍会影响标题栏估算，实机对齐应使用独立 DevTools 窗口或校准。
+- Added `isPointInWindow()` with inclusive left/top and exclusive right/bottom boundaries. Uncovered points default to PRESENT.
+- Preserve `null` for intersections with no area.
+- Estimate the horizontal browser border only when the outer/inner width difference is within 0–32px, avoiding large offsets caused by side-docked DevTools.
+- Added a centralized viewport calibration API that rejects non-finite offsets and protects internal calibration state from caller mutation.
+
+Validation at this phase: `node tests/run.mjs overlap viewport windowManager` passed all 32 tests; `npm run build` passed.
+
+The historical snapshot was based on `feat/xiawuuu-sync-stage-1` and added commit `b7fb7d5`. Focus initialization and stale-window removal were implemented in the subsequent runtime phase. Bottom-docked DevTools still affect the title-bar estimate; physical alignment checks should use detached DevTools or calibration.

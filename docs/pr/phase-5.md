@@ -1,12 +1,16 @@
-P2/P4 现在可以从 `src/sync/index.ts` 接入 P1 全部公共 API；新增不会消费输入锁存的调试输出、接入说明及独立多窗口测试页，便于在完整引擎接入前验证同步。
+# Phase 5: Regression coverage and integration guidance
 
-本 PR 基于阶段 4 分支 `feat/xiawuuu-sync-stage-4`。
+Historical phase record. The delivery target is one consolidated PR from `feat/xiawuuu-sync` to `main` covering all six phases.
 
-- 统一导出入口和 `SyncDebugState`，保留 runtime 的类型导出兼容性。
-- 补齐真实 Node BroadcastChannel、跨窗口时钟、无 DOM 导入、调试与生命周期回归；累计 91 项自动化测试通过。
-- 提供模拟快照的浏览器测试页、逐项实机验收清单及分阶段 PR 材料。
-- 不修改 shared、engine、levels、components 或 package.json；不新增依赖。
+P2/P4 can import all P1 public APIs from `src/sync/index.ts`. Debug output preserves pending input edges, and integration guidance plus an independent multi-window harness allow synchronization checks before full engine integration.
 
-验证：`node tests/run.mjs` 与 `npm run build` 均通过；测试页另外通过严格 TypeScript 检查与 esbuild 浏览器打包。
+- Added a unified export surface and `SyncDebugState`, retaining compatibility with the runtime's type exports.
+- Added regression coverage for real Node BroadcastChannel behavior, the shared clock, importing without a DOM, debugging, and lifecycle cleanup. All 91 automated tests passed at this phase.
+- Added a browser harness with simulated snapshots, a physical-device acceptance checklist, and historical phase descriptions.
+- This phase did not modify shared, engine, levels, components, or `package.json`, and added no dependencies.
 
-真实 Chrome 测试尚未执行：当前环境启动 Vite 返回 `listen EPERM 127.0.0.1:5173`。完整 Level 1 与 Windows 联调待 P2/P4 接入及目标设备验证，未以自动化测试代替这些结果。
+The historical snapshot was based on `feat/xiawuuu-sync-stage-4` and added commit `dd26111`.
+
+Validation at this phase: `node tests/run.mjs` and `npm run build` passed. The browser harness also passed strict TypeScript checks and esbuild browser bundling.
+
+Real Chrome testing remains pending: starting Vite in the execution environment returned `listen EPERM 127.0.0.1:5173`. Complete Level 1 and Windows integration require P2/P4 integration and checks on the target devices; automated tests do not establish those outcomes.

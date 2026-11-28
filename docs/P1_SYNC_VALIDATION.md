@@ -1,52 +1,53 @@
-# P1 Milestone 1 验证记录
+# P1 Milestone 1 Validation Record
 
-## 已完成的自动化验证
+## Completed Automated Validation
 
-在仓库根目录运行：
+Run from the repository root:
 
 ```bash
 node tests/run.mjs
 npm run build
 ```
 
-91 项测试全部通过，无失败、跳过或待办测试；TypeScript + Vite 构建通过。未新增 npm 依赖，未改 package.json。测试 runner 将打包产物写入系统临时目录，完成后自动删除。
+The recorded validation passed all 95 tests with no failures, skipped tests, or TODOs, along with the TypeScript + Vite build. The suite contained 91 tests through stage 5, and stage 6 added four viewport-loop tests. No npm dependencies were added, and `package.json` was unchanged. The test runner writes bundled artifacts to a system temporary directory and removes them when finished.
 
-| 模块 | 重点覆盖 |
+| Module | Coverage |
 | --- | --- |
-| 启动 | 顺序、部分/全部拦截、引用复用、强制重载、单窗恢复、activeModes 单次迭代器、屏幕边界 |
-| 坐标/覆盖 | 交集、包含、贴边、半开边界、固定聚焦平局、默认 present、校准与侧边 DevTools 保护 |
-| 键盘 | 多键绑定、来源合并、左右抵消、快捷键/编辑器过滤、释放补偿、失焦/隐藏/销毁清理 |
-| 运行期 | 先订阅、聚焦初始化、120Hz 终帧、500ms 心跳、本地收件时间过期、恢复、边沿锁存及来源清理 |
-| 快照/控制 | 权威来源、缓存副本、新窗口与闲置补发、换关/重置缓存失效、无自回环时本地回调 |
-| 生命周期 | StrictMode 重挂载、幂等 dispose、pagehide 顺序、监听器/定时器释放、初始化异常回收 |
-| 通信/入口 | 真实 Node BroadcastChannel 无自投递、退订、结构化克隆、关闭；跨原点时钟、无 DOM 导入、调试无副作用 |
+| Launching | Order, partial/all popup blocking, handle reuse, forced reload, single-window recovery, single-use `activeModes` iterators, and screen bounds |
+| Coordinates/overlap | Intersection, containment, edge contact, half-open boundaries, deterministic focus ties, default PRESENT ownership, calibration, and side-docked DevTools protection |
+| Keyboard | Multiple keys per action, source merging, left/right cancellation, shortcut/editor filtering, release recovery, and blur/hidden/disposal cleanup |
+| Runtime | Subscription before broadcasting, initial focus state, final movement updates at 120Hz, 500ms heartbeats, expiration by local receipt time, recovery, edge latching, and source cleanup |
+| Snapshots/control | Authoritative source, cache copies, new-window and idle replay, cache invalidation on level changes/resets, and local callbacks without self-loopback |
+| Lifecycle | StrictMode remounts, idempotent disposal, `pagehide` ordering, listener/timer cleanup, and cleanup after initialization errors |
+| Transport/public API | Real Node BroadcastChannel self-delivery exclusion, unsubscription, structured cloning, and closure; clocks with distinct time origins, imports without a DOM, and debug reads without side effects |
+| Viewport loop | PRESENT-only physics and publication, render-only PAST/FUTURE behavior, first-snapshot waiting, fixed 1/60-second steps, visibility recovery without hidden-time catch-up, a five-step catch-up cap, independent sync ownership after disposal, and a required PRESENT physics callback |
 
-## Chrome 实机检查入口
+## Real Chrome Test Entry Point
 
-独立测试页仅使用 P1 模块及模拟快照，不依赖 P2/P4 的未完成代码。它不是可通关的 Level 1。
+The standalone test page uses only P1 modules and simulated snapshots, without depending on unfinished P2/P4 code. It is not a playable Level 1.
 
 ```bash
 npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-打开 [P1 多窗口测试页](http://127.0.0.1:5173/tests/browser/sync-harness.html)。使用单显示器、100% 页面缩放，保持 PRESENT 至少部分可见；结束后关闭测试窗口，以免固定频道与实际游戏会话互相干扰。
+Open the [P1 multi-window test page](http://127.0.0.1:5173/tests/browser/sync-harness.html). Use one display at 100% page zoom and keep PRESENT at least partially visible. Close test windows afterward so that the fixed channel does not interfere with an actual game session.
 
-| 项目 | 操作与期望 | 当前状态 |
+| Check | Procedure and Expected Result | Status |
 | --- | --- | --- |
-| 弹窗与补开 | 点击三窗启动；若被拦截，确认 blocked 列表，再分别点击单窗按钮；不重复重载已开窗口 | 未实机执行 |
-| 桌面对齐 | 拖动 PAST/FUTURE 覆盖 PRESENT；观察参考网格/十字在桌面位置对齐，目标误差约 1 CSS 像素 | 未实机执行 |
-| 焦点与输入 | 在三个窗口分别按方向键、Space、R；PRESENT 模拟状态变化，切换焦点并松键后不持续移动 | 未实机执行 |
-| 编辑器过滤 | 在输入框键入 A/D/W/R，模拟角色不响应 | 未实机执行 |
-| 迟开与恢复 | 关闭并重开一个 lens；在线/缺失状态更新，新窗口在正常调度下约 1 秒内获得快照 | 未实机执行 |
-| 失联恢复 | 暂停一个 lens 的执行超过 3 秒，再恢复；失联期间不参与覆盖/输入，收到新 bounds 后恢复 | 自动化已测，实机未执行 |
-| 真正 Level 1 | P2/P4 接入后验证过去桥、未来门和通关 | 待引擎/界面完成 |
-| Windows | 在目标 Windows Chrome 重复以上项目 | 待队友设备验证 |
+| Popups and reopening | Launch all three windows. If any are blocked, check the blocked list and use each single-window button. Existing windows must not reload. | Pending real-browser testing |
+| Desktop alignment | Drag PAST/FUTURE over PRESENT. Reference grids/crosshairs should align at desktop coordinates, with a target error of about 1 CSS pixel. | Pending real-browser testing |
+| Focus and input | Press arrow keys, Space, and R in each window. PRESENT's simulated state should change, and movement should stop after focus changes and key release. | Pending real-browser testing |
+| Editor filtering | Type A/D/W/R in the input field. The simulated player must not respond. | Pending real-browser testing |
+| Late joins and recovery | Close and reopen a lens. Online/missing status should update, and the new window should receive a snapshot within approximately one second under normal scheduling. | Pending real-browser testing |
+| Unresponsive-peer recovery | Pause a lens for more than three seconds, then resume it. It must be excluded from overlap/input while unavailable and recover after new bounds arrive. | Automated coverage passed; real-browser testing pending |
+| Full Level 1 | After P2/P4 integration, verify the past bridge, future door, and level completion. | Pending engine/UI integration |
+| Windows | Repeat the checks in Chrome on the target Windows device. | Pending testing on a teammate's device |
 
-本次实机阻塞：启动开发服务器返回 `listen EPERM: operation not permitted 127.0.0.1:5173`。这不影响 Node 回归或生产构建，但不能据此声明弹窗、窗口 chrome 偏移或游戏通关已通过。
+The recorded real-browser blocker was `listen EPERM: operation not permitted 127.0.0.1:5173` when starting the development server. It did not prevent Node regressions or the production build, but those checks do not establish that popup behavior, browser chrome offsets, or level completion have passed.
 
-## 已知限制
+## Known Limitations
 
-- 固定频道仅支持单场同源游戏，每个 mode 一个窗口；不存在自动权威迁移。
-- 最近聚焦时间是 OS 层级的近似，后台计时和 rAF 可能节流。
-- 水平方向 DevTools 钳制避免巨大偏移；底部停靠 DevTools 仍影响标题栏估算，建议独立窗口或手动校准。
-- `getInput()` 每物理步读取一次；调试读取 `getDebugState()`，不消费 pending 边沿。
+- The fixed channel supports one same-origin game with one window per mode; authority does not migrate automatically.
+- Most recent focus time approximates OS stacking order. Background timers and rAF can be throttled.
+- Horizontal DevTools clamping prevents large offsets, but bottom-docked DevTools still affect title-bar estimates. Use a separate DevTools window or manual calibration.
+- Read `getInput()` once per physics step. Use `getDebugState()` for debugging without consuming pending edges.

@@ -1,11 +1,15 @@
-完成 Milestone 1 的 P1 同步运行期。PRESENT 接收各窗口输入并发布权威快照；位置广播、心跳与窗口状态清理独立于游戏物理循环运行。
+# Phase 4: Peer tracking and authoritative snapshots
 
-- 增加冻结接口 `startSync()` / `SyncHandle`，支持注入 `SyncTransport`，先订阅后公告本窗位置。
-- 位置变化按 16ms 节流，并与最后实际发送的 bounds 比较，保留拖动停止的终帧；独立心跳刷新存活信息。
-- 按本地接收时间移除失联窗口及该来源的按键、待消费边沿；新 bounds 到达后恢复。
-- PRESENT 缓存快照，新窗口上线即补发，静止时低频重播；本地选关/重置直接回调，避免依赖收到自己的广播。
-- 按来源锁存快速 jump/restart；调试读取不消费边沿。`dispose()` 幂等且不发送关闭消息，真实 `pagehide` 才清空输入、公告关闭并销毁。
+Historical phase record. The delivery target is one consolidated PR from `feat/xiawuuu-sync` to `main` covering all six phases.
 
-验证：`node tests/run.mjs runtime`，31 项通过；累计 80 项测试通过；`npm run build` 通过。
+Implemented the P1 synchronization runtime for Milestone 1. PRESENT receives input from all windows and publishes authoritative snapshots. Bounds broadcasts, heartbeats, and peer cleanup run independently of the game physics loop.
 
-本 PR 以 `feat/xiawuuu-sync-stage-3` 为基线，对应提交 `eada385`。未修改共享协议、引擎、关卡或 React 组件。运行期仍限定同源单场游戏、每个 mode 一个窗口；完整 Level 1 与 Windows 实机联调尚未验证。
+- Added the agreed `startSync()` / `SyncHandle` API with injectable `SyncTransport`; subscribe before announcing the local bounds.
+- Throttle position changes to 16ms and compare against the last bounds actually sent, preserving the final position after dragging stops. An independent heartbeat refreshes liveness.
+- Expire peers using local receipt time and clear their held input and pending edges. A new bounds message restores the peer.
+- Cache snapshots in PRESENT, replay them when a new peer joins, and periodically resend them while idle. Local level-load/reset callbacks run directly without depending on broadcast self-delivery.
+- Latch brief jump/restart actions per source; debug reads do not consume edges. `dispose()` is idempotent and sends no close message. A real `pagehide` clears input, announces closure, and disposes the runtime.
+
+Validation at this phase: `node tests/run.mjs runtime` passed all 31 tests; the cumulative count was 80; `npm run build` passed.
+
+The historical snapshot was based on `feat/xiawuuu-sync-stage-3` and added commit `eada385`. This phase did not modify the shared protocol, engine, levels, or React components. The runtime supports one same-origin game session with one window per mode. Complete Level 1 and Windows browser integration remain unverified.

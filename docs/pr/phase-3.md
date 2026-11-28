@@ -1,10 +1,14 @@
-完成 Milestone 1 的 P1 键盘采集与输入合并部分。游戏按键按物理 code 跟踪，同一动作绑定多个键时松开其中一个不会丢失另一键的输入；多个来源合并后，左右同时按下归零。
+# Phase 3: Keyboard tracking and input merging
 
-- 增加纯函数 `codesToInputState()`、`mergeInputStates()`、`isInputStateEqual()` 及只读 `EMPTY_INPUT`。
-- 增加 `createKeyboardTracker()`，只在动作状态变化时回调，过滤重复按下、输入法组合、编辑区域和 Ctrl/Meta/Alt 快捷键。
-- 失焦、页面隐藏、显式清空或销毁时释放按键；即使释放事件进入编辑区域或带有修饰键，也清理此前已跟踪的键，避免卡键。
-- 销毁幂等，移除全部监听；返回状态副本，避免调用方修改内部状态。
+Historical phase record. The delivery target is one consolidated PR from `feat/xiawuuu-sync` to `main` covering all six phases.
 
-验证：`node tests/run.mjs input`，17 项通过；此前两阶段 32 项通过，累计 49 项；`npm run build` 通过。
+Implemented the P1 keyboard tracker and input merging for Milestone 1. Game keys are tracked by physical code. Releasing one of several keys bound to the same action preserves the remaining key's input. Simultaneous left and right inputs cancel after merging sources.
 
-本 PR 以 `feat/xiawuuu-sync-stage-2` 为基线，仅包含阶段 3 提交 `16a2b6b`。跨窗口消息转发及 jump/restart 单帧边沿锁存将在阶段 4 的 runtime 汇总侧接入，此 PR 不修改共享协议或其他人员目录。
+- Added pure `codesToInputState()`, `mergeInputStates()`, and `isInputStateEqual()` helpers, plus read-only `EMPTY_INPUT`.
+- Added `createKeyboardTracker()`, reporting only action-state changes and filtering repeated keydown events, IME composition, editable targets, and Ctrl/Meta/Alt shortcuts.
+- Release keys on blur, page hiding, explicit clearing, or disposal. Keyup events also release previously tracked keys when the target has become editable or modifiers are held, preventing stuck input.
+- Disposal is idempotent and removes all listeners. State getters return copies to protect internal state.
+
+Validation at this phase: `node tests/run.mjs input` passed all 17 tests. Together with the 32 tests from phases 1–2, the cumulative count was 49; `npm run build` passed.
+
+The historical snapshot was based on `feat/xiawuuu-sync-stage-2` and added commit `16a2b6b`. Cross-window forwarding and pending jump/restart edge latches were integrated into the runtime in phase 4. This phase did not modify the shared protocol or other contributors' directories.

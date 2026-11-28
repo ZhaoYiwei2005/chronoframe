@@ -1,10 +1,14 @@
-完成 Milestone 1 的 P1 三窗口启动部分。按 PRESENT → PAST → FUTURE 同步打开窗口，分别返回已打开和被拦截的 mode；重复启动优先复用现有窗口，避免重载正在运行的游戏。
+# Phase 1: Window launching and recovery
 
-- 增加 `buildWindowUrl()` 和 `launchWindow()`，保留当前 origin/pathname，编码关卡参数，并使用固定窗口名。
-- 已有句柄或 `activeModes` 表明窗口在线时跳过导航；支持明确的 `forceReload` 和关闭后重开。
-- 初始布局限制在可用屏幕区域内，小屏幕缩小请求尺寸。
-- 增加无额外依赖的测试运行器及启动回归测试。
+Historical phase record. The delivery target is one consolidated PR from `feat/xiawuuu-sync` to `main` covering all six phases.
 
-验证：`node tests/run.mjs windowManager`，14 项通过；`npm run build` 通过。
+Implemented the P1 window launcher for Milestone 1. Windows open synchronously in PRESENT → PAST → FUTURE order, with opened and blocked modes reported separately. Repeated launches reuse existing windows to preserve an active game.
 
-本 PR 以 `main` 为基线，因此还包含此前的统一时间戳修复 `c52bf69`、个人实施计划 `85cd705` 及用户更新的执行规格；启动功能提交为 `6b18498`。时间戳修复只更新同步时钟及协议说明，不改变协议字段。实际弹窗和完整 Level 1 联调仍待 P2/P4 接入与浏览器验收。
+- Added `buildWindowUrl()` and `launchWindow()`, preserving the current origin and pathname, encoding level parameters, and using stable window names.
+- Skip navigation when a retained handle or `activeModes` identifies an online window. Support explicit `forceReload` and reopening a closed window.
+- Keep the initial layout within the available screen and reduce requested dimensions on small screens.
+- Added a test runner and launcher regression tests without additional dependencies.
+
+Validation at this phase: `node tests/run.mjs windowManager` passed all 14 tests; `npm run build` passed.
+
+The phase 1 snapshot was based on `main` and also included the earlier shared-clock fix `c52bf69`, implementation plan `85cd705`, and updated execution specification. The launcher commit is `6b18498`. The clock fix updates the synchronization clock and protocol comments without changing protocol fields. Real popup behavior and complete Level 1 integration still require P2/P4 integration and browser acceptance testing.

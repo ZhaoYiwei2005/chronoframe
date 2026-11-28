@@ -74,7 +74,7 @@ describe('window launching', { concurrency: false }, () => {
   }
 
   test('URLs retain origin and nested pathname and encode a level ID without injecting parameters', () => {
-    const levelId = 'level 1/中文&mode=future?x=1+#';
+    const levelId = 'level 1/\u4e2d\u6587&mode=future?x=1+#';
     const url = new URL(buildWindowUrl('past', levelId));
     assert.equal(url.origin, 'https://game.example.test');
     assert.equal(url.pathname, '/nested/chronoframe/');
