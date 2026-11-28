@@ -65,6 +65,17 @@ function readInitialLevelId(): string {
   return getLevelById(param ?? LEVELS[0]?.id ?? 'level-1').id;
 }
 
+function computeCenteredAnchor(
+  level: LevelConfig,
+  bounds?: WindowBounds
+): { x: number; y: number } {
+  if (!bounds) return { ...level.worldOrigin };
+  return {
+    x: Math.round(bounds.viewportX + (bounds.width - level.worldWidth) / 2),
+    y: Math.round(bounds.viewportY + (bounds.height - level.worldHeight) / 2),
+  };
+}
+
 function formatClock(seconds: number): string {
   const sign = seconds < 0 ? '-' : '';
   const abs = Math.abs(seconds);
@@ -126,9 +137,7 @@ export function GameViewport({ mode }: GameViewportProps) {
       const nextLevel = getLevelById(levelId);
       levelRef.current = nextLevel;
       const bounds = syncRef.current?.getMyBounds();
-      const anchor = bounds
-        ? { x: bounds.viewportX, y: bounds.viewportY }
-        : { ...nextLevel.worldOrigin };
+      const anchor = computeCenteredAnchor(nextLevel, bounds);
       const initial = createInitialSnapshot(nextLevel, anchor);
       snapshotRef.current = initial;
       syncHudFromSnapshot(initial, true);
@@ -159,12 +168,16 @@ export function GameViewport({ mode }: GameViewportProps) {
     const snap = snapshotRef.current;
     if (!ctx || !snap) return;
     const bounds = mockBounds(mode, {
-      viewportX: snap.worldAnchor.x,
-      viewportY: snap.worldAnchor.y,
+      viewportX: 0,
+      viewportY: 0,
       width: window.innerWidth,
       height: window.innerHeight,
     });
-    renderFrame(ctx, mode, levelRef.current, snap, bounds);
+    const centeredSnap: WorldSnapshot = {
+      ...snap,
+      worldAnchor: computeCenteredAnchor(levelRef.current, bounds),
+    };
+    renderFrame(ctx, mode, levelRef.current, centeredSnap, bounds);
   }, [mode]);
 
   // Live multi-window sync + 60 FPS viewport loop
@@ -201,6 +214,15 @@ export function GameViewport({ mode }: GameViewportProps) {
     }
     setMissingModes(sync.getMissingModes());
 
+    const handleInitialResize = () => {
+      if (mode !== 'present') return;
+      const current = snapshotRef.current;
+      if (!current || current.worldTime > 0.5 || current.eventLog.length > 0) return;
+      const centered = computeCenteredAnchor(levelRef.current, sync.getMyBounds());
+      snapshotRef.current = { ...current, worldAnchor: centered };
+    };
+    window.addEventListener('resize', handleInitialResize);
+
     const loop = startViewportLoop({
       mode,
       sync,
@@ -236,6 +258,7 @@ export function GameViewport({ mode }: GameViewportProps) {
     });
 
     return () => {
+      window.removeEventListener('resize', handleInitialResize);
       loop.dispose();
       syncRef.current = null;
       sync.dispose();
