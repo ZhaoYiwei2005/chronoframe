@@ -86,7 +86,7 @@ export const PALETTES: Record<TimelineMode, TimelinePalette> = {
     borderGlow: '#14b8a6',
   },
   future: {
-    label: 'FUTURE +2.0s',
+    label: 'FUTURE +4.0s',
     bg: '#ede8f7',
     bgSecondary: '#e1d8f2',
     gridMinor: 'rgba(109, 40, 217, 0.07)',

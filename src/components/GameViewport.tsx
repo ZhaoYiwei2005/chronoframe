@@ -53,7 +53,7 @@ const MODE_META: Record<
   },
   future: {
     title: 'FUTURE',
-    offsetText: '+2.00s',
+    offsetText: '+4.00s',
     textClass: 'text-future',
     dotClass: 'bg-future',
     borderClass: 'border-future/35',

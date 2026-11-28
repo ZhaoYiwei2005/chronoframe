@@ -1,6 +1,6 @@
 /**
  * [Person 2 — feat/engine]
- * 60 FPS HTML5 Canvas renderer for PAST (-2.0s), PRESENT (0.0s), and FUTURE (+2.0s).
+ * 60 FPS HTML5 Canvas renderer for PAST (-2.0s), PRESENT (0.0s), and FUTURE (+4.0s).
  * Uses desktop-coordinate translation so all 3 windows stay pixel-aligned.
  */
 
@@ -371,7 +371,7 @@ function drawGates(
       const pct = Math.round(gate.openRatio * 100);
       drawPillBadge(ctx, badgeCenterX, badgeBottomY, `CHARGING ${pct}%`, '#0d9488', gate.openRatio);
     } else {
-      const label = mode === 'future' ? 'OPEN (+2.0s)' : 'OPEN';
+      const label = mode === 'future' ? 'OPEN (+4.0s)' : 'OPEN';
       drawPillBadge(ctx, badgeCenterX, badgeBottomY, label, mode === 'future' ? '#7c3aed' : '#059669');
     }
   }

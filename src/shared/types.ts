@@ -8,7 +8,7 @@ export type TimelineMode = 'past' | 'present' | 'future';
 export const TIMELINE_OFFSET_SEC: Record<TimelineMode, number> = {
   past: -2.0,
   present: 0.0,
-  future: 2.0,
+  future: 4.0,
 };
 
 export interface Rect {

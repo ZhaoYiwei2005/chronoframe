@@ -159,28 +159,14 @@ function resolveActiveTutorialId(
   );
   const laserSyncedByLens =
     level.lasers.length >= 2 &&
-    (isTimelineOverRect(
-      'future',
-      {
-        x: level.lasers[1].x - 10,
-        y: level.lasers[1].y,
-        w: 20,
-        h: level.lasers[1].height,
-      },
-      snapshot.worldAnchor,
-      windows
-    ) ||
+    level.lasers.some((laser) =>
       isTimelineOverRect(
-        'past',
-        {
-          x: level.lasers[0].x - 10,
-          y: level.lasers[0].y,
-          w: 20,
-          h: level.lasers[0].height,
-        },
+        'future',
+        { x: laser.x - 10, y: laser.y, w: 20, h: laser.height },
         snapshot.worldAnchor,
         windows
-      ));
+      )
+    );
 
   if (state.hasCrossedPit && (futureOverGate || laserSyncedByLens) && byTrigger.has('FUTURE_OVER_GATE')) {
     return byTrigger.get('FUTURE_OVER_GATE')!;
