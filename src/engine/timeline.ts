@@ -4,7 +4,7 @@
  * lasers, and moving platforms at any localT (worldTime + offset).
  */
 
-import { LevelConfig, Rect, WorldEvent } from '../shared/types';
+import { LevelConfig, QuantumZoneConfig, Rect, WorldEvent } from '../shared/types';
 import { PHYSICS } from './constants';
 
 export interface EvaluatedBridge extends Rect {
@@ -52,6 +52,24 @@ export interface EvaluatedLaser {
 
 export interface EvaluatedMovingPlatform extends Rect {
   id: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  state: 'docked' | 'moving' | 'arrived';
+  timeUntilDepart: number | null;
+}
+
+export interface EvaluatedQuantumHazard extends Rect {
+  zoneId: string;
+  kind: 'skimmer' | 'strike';
+  cycleIndex: number;
+  branch: 'a' | 'b';
+  phase: 'dropping' | 'active';
+  visual: 'superposed' | 'collapsed-real' | 'collapsed-ghost';
+  lethal: boolean;
+  alpha: number;
+  progress: number;
 }
 
 export interface EvaluatedWorld {
@@ -63,6 +81,7 @@ export interface EvaluatedWorld {
   gates: EvaluatedGate[];
   lasers: EvaluatedLaser[];
   movingPlatforms: EvaluatedMovingPlatform[];
+  quantumHazards: EvaluatedQuantumHazard[];
 }
 
 function findLatestEvent(
@@ -100,10 +119,71 @@ function positiveMod(value: number, period: number): number {
   return ((value % period) + period) % period;
 }
 
+function findObservedPair(
+  eventLog: WorldEvent[],
+  zoneId: string,
+  cycleIndex: number
+): Extract<WorldEvent, { type: 'PAIR_OBSERVED' }> | undefined {
+  for (let i = eventLog.length - 1; i >= 0; i--) {
+    const evt = eventLog[i];
+    if (evt.type === 'PAIR_OBSERVED' && evt.entityId === zoneId && evt.cycleIndex === cycleIndex) {
+      return evt;
+    }
+  }
+  return undefined;
+}
+
+export function findObservableQuantumPair(
+  zone: QuantumZoneConfig,
+  futureLocalT: number,
+  eventLog: WorldEvent[]
+): { cycleIndex: number; remainingSec: number } | null {
+  if (zone.period <= 0) return null;
+
+  if (zone.kind === 'skimmer') {
+    const launchX = zone.launchX ?? zone.x + zone.w - 10;
+    const endX = zone.endX ?? zone.x;
+    const speed = zone.speed ?? 280;
+    const travel = Math.abs(launchX - endX) / Math.max(1, speed);
+    const k = Math.floor((futureLocalT - zone.firstAt) / zone.period);
+    for (const cand of [k, k + 1]) {
+      if (cand < 0) continue;
+      const start = zone.firstAt + cand * zone.period;
+      const elapsed = futureLocalT - start;
+      const remaining = travel - elapsed;
+      if (elapsed >= 0 && remaining >= 0.25 && !findObservedPair(eventLog, zone.id, cand)) {
+        return { cycleIndex: cand, remainingSec: remaining };
+      }
+    }
+    return null;
+  }
+
+  const dropDuration = zone.dropDuration ?? 0.25;
+  const blastDuration = zone.blastDuration ?? 1.5;
+  const k = Math.floor((futureLocalT - (zone.firstAt - dropDuration)) / zone.period);
+  for (const cand of [k, k + 1]) {
+    if (cand < 0) continue;
+    const strikeAt = zone.firstAt + cand * zone.period;
+    const start = strikeAt - dropDuration;
+    const end = strikeAt + blastDuration;
+    const remaining = end - futureLocalT;
+    if (futureLocalT >= start && remaining >= 0.35 && !findObservedPair(eventLog, zone.id, cand)) {
+      return { cycleIndex: cand, remainingSec: remaining };
+    }
+  }
+  return null;
+}
+
+export interface EvaluateWorldOptions {
+  isFutureView?: boolean;
+  worldTime?: number;
+}
+
 export function evaluateWorld(
   level: LevelConfig,
   localT: number,
-  eventLog: WorldEvent[]
+  eventLog: WorldEvent[],
+  options: EvaluateWorldOptions = {}
 ): EvaluatedWorld {
   const bridges: EvaluatedBridge[] = level.brittleBridges.map((bridge) => {
     const touchedEvent = findLatestEvent(eventLog, 'BRIDGE_TOUCHED', bridge.id);
@@ -233,7 +313,66 @@ export function evaluateWorld(
   });
 
   const movingPlatforms: EvaluatedMovingPlatform[] = (level.movingPlatforms ?? []).map((mp) => {
-    const phase = positiveMod(localT, mp.period) / (mp.period || 1);
+    if (mp.mode === 'oneway') {
+      const departAt = mp.departAt ?? 0;
+      const dist = Math.hypot(mp.x2 - mp.x1, mp.y2 - mp.y1);
+      const travelDuration =
+        mp.speed && mp.speed > 0
+          ? dist / mp.speed
+          : mp.period && mp.period > 0
+            ? mp.period
+            : 1;
+
+      if (localT <= departAt) {
+        return {
+          id: mp.id,
+          x: mp.x1,
+          y: mp.y1,
+          w: mp.w,
+          h: mp.h,
+          x1: mp.x1,
+          y1: mp.y1,
+          x2: mp.x2,
+          y2: mp.y2,
+          state: 'docked',
+          timeUntilDepart: departAt - localT,
+        };
+      }
+
+      if (travelDuration <= 0 || localT >= departAt + travelDuration) {
+        return {
+          id: mp.id,
+          x: mp.x2,
+          y: mp.y2,
+          w: mp.w,
+          h: mp.h,
+          x1: mp.x1,
+          y1: mp.y1,
+          x2: mp.x2,
+          y2: mp.y2,
+          state: 'arrived',
+          timeUntilDepart: 0,
+        };
+      }
+
+      const t = (localT - departAt) / travelDuration;
+      return {
+        id: mp.id,
+        x: mp.x1 + (mp.x2 - mp.x1) * t,
+        y: mp.y1 + (mp.y2 - mp.y1) * t,
+        w: mp.w,
+        h: mp.h,
+        x1: mp.x1,
+        y1: mp.y1,
+        x2: mp.x2,
+        y2: mp.y2,
+        state: 'moving',
+        timeUntilDepart: 0,
+      };
+    }
+
+    const period = mp.period && mp.period > 0 ? mp.period : 1;
+    const phase = positiveMod(localT, period) / period;
     const t = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
     return {
       id: mp.id,
@@ -241,8 +380,170 @@ export function evaluateWorld(
       y: mp.y1 + (mp.y2 - mp.y1) * t,
       w: mp.w,
       h: mp.h,
+      x1: mp.x1,
+      y1: mp.y1,
+      x2: mp.x2,
+      y2: mp.y2,
+      state: 'moving',
+      timeUntilDepart: null,
     };
   });
+
+  const quantumHazards: EvaluatedQuantumHazard[] = [];
+  const isFutureView = options.isFutureView === true;
+  const presentTime = options.worldTime ?? localT;
+
+  for (const zone of level.quantumZones ?? []) {
+    if (zone.period <= 0) continue;
+
+    if (zone.kind === 'skimmer') {
+      const launchX = zone.launchX ?? zone.x + zone.w - 10;
+      const endX = zone.endX ?? zone.x;
+      const speed = zone.speed ?? 280;
+      const mw = zone.missileWidth ?? 26;
+      const mh = zone.missileHeight ?? 12;
+      const lowY = zone.lowY ?? 302;
+      const highY = zone.highY ?? 244;
+      const travel = Math.abs(launchX - endX) / Math.max(1, speed);
+      const dir = endX <= launchX ? -1 : 1;
+
+      const approxK = Math.floor((localT - zone.firstAt) / zone.period);
+      for (const cand of [approxK - 1, approxK, approxK + 1]) {
+        if (cand < 0) continue;
+        const start = zone.firstAt + cand * zone.period;
+        const elapsed = localT - start;
+        if (elapsed < 0 || elapsed >= travel) continue;
+
+        const x = launchX + dir * speed * elapsed;
+        const obs = findObservedPair(eventLog, zone.id, cand);
+
+        for (const [branch, y] of [
+          ['a', lowY],
+          ['b', highY],
+        ] as const) {
+          let visual: EvaluatedQuantumHazard['visual'] = 'superposed';
+          let lethal = true;
+          let alpha = 0.55;
+
+          if (obs) {
+            const isReal = obs.outcome === branch;
+            lethal = isReal;
+            if (isFutureView) {
+              if (isReal) {
+                visual = 'collapsed-real';
+                alpha = 1;
+              } else {
+                const fadeElapsed = Math.max(0, presentTime - obs.at);
+                const fade = Math.max(0, 1 - fadeElapsed / 0.3);
+                if (fade <= 0) continue;
+                visual = 'collapsed-ghost';
+                alpha = 0.55 * fade;
+              }
+            }
+          }
+
+          quantumHazards.push({
+            zoneId: zone.id,
+            kind: 'skimmer',
+            cycleIndex: cand,
+            branch,
+            phase: 'active',
+            visual,
+            lethal,
+            alpha,
+            progress: travel > 0 ? elapsed / travel : 1,
+            x,
+            y,
+            w: mw,
+            h: mh,
+          });
+        }
+      }
+    } else {
+      const dropDuration = zone.dropDuration ?? 0.25;
+      const blastDuration = zone.blastDuration ?? 1.5;
+      const topY = zone.topY ?? 140;
+      const floorY = zone.floorY ?? 320;
+      const spotA = zone.spotA ?? { x: zone.x, w: zone.w / 2 };
+      const spotB = zone.spotB ?? { x: zone.x + zone.w / 2, w: zone.w / 2 };
+
+      const approxK = Math.floor((localT - (zone.firstAt - dropDuration)) / zone.period);
+      for (const cand of [approxK - 1, approxK, approxK + 1]) {
+        if (cand < 0) continue;
+        const strikeAt = zone.firstAt + cand * zone.period;
+        const elapsed = localT - strikeAt;
+        if (elapsed < -dropDuration || elapsed >= blastDuration) continue;
+
+        const isDropping = elapsed < 0;
+        const phase: EvaluatedQuantumHazard['phase'] = isDropping ? 'dropping' : 'active';
+        const progress = isDropping
+          ? (elapsed + dropDuration) / Math.max(0.01, dropDuration)
+          : elapsed / Math.max(0.01, blastDuration);
+        const obs = findObservedPair(eventLog, zone.id, cand);
+
+        for (const [branch, spot] of [
+          ['a', spotA],
+          ['b', spotB],
+        ] as const) {
+          let visual: EvaluatedQuantumHazard['visual'] = 'superposed';
+          let lethal = !isDropping;
+          let alpha = 0.55;
+
+          if (obs) {
+            const isReal = obs.outcome === branch;
+            lethal = !isDropping && isReal;
+            if (isFutureView) {
+              if (isReal) {
+                visual = 'collapsed-real';
+                alpha = 1;
+              } else {
+                const fadeElapsed = Math.max(0, presentTime - obs.at);
+                const fade = Math.max(0, 1 - fadeElapsed / 0.3);
+                if (fade <= 0) continue;
+                visual = 'collapsed-ghost';
+                alpha = 0.55 * fade;
+              }
+            }
+          }
+
+          if (isDropping) {
+            const boltY = topY + (floorY - topY - 18) * progress;
+            quantumHazards.push({
+              zoneId: zone.id,
+              kind: 'strike',
+              cycleIndex: cand,
+              branch,
+              phase,
+              visual,
+              lethal: false,
+              alpha,
+              progress,
+              x: spot.x + spot.w / 2 - 4,
+              y: boltY,
+              w: 8,
+              h: 18,
+            });
+          } else {
+            quantumHazards.push({
+              zoneId: zone.id,
+              kind: 'strike',
+              cycleIndex: cand,
+              branch,
+              phase,
+              visual,
+              lethal,
+              alpha,
+              progress,
+              x: spot.x + 2,
+              y: topY,
+              w: spot.w - 4,
+              h: floorY - topY,
+            });
+          }
+        }
+      }
+    }
+  }
 
   return {
     localT,
@@ -253,5 +554,6 @@ export function evaluateWorld(
     gates,
     lasers,
     movingPlatforms,
+    quantumHazards,
   };
 }

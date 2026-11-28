@@ -6,15 +6,16 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { TIMELINE_OFFSET_SEC } from '../shared/types';
+import { getTimelineOffset, isWindowEnabled } from '../shared/types';
 import type { LevelConfig, TimelineMode } from '../shared/types';
-import type { InputState, WindowBounds, WorldSnapshot } from '../shared/protocol';
+import type { FutureCooldownStatus, InputState, WindowBounds, WorldSnapshot } from '../shared/protocol';
 import { LEVELS, getLevelById } from '../levels';
 import { createInitialSnapshot, renderFrame, stepPhysics } from '../engine';
 import { preloadTempleBackdrop } from '../engine/templeArt';
 import './templeViewport.css';
 import {
   launchWindow,
+  resizeWindowToLevel,
   startSync,
   startViewportLoop,
 } from '../sync';
@@ -33,28 +34,31 @@ interface HudState {
   activeTutorialId: string | null;
   levelCleared: boolean;
   hasSnapshot: boolean;
+  futureStatus?: FutureCooldownStatus;
 }
 
 const MODE_META: Record<
   TimelineMode,
-  { title: string; offsetText: string; textClass: string }
+  { title: string; textClass: string }
 > = {
   past: {
     title: 'PAST',
-    offsetText: '-2.00s',
     textClass: 'text-past',
   },
   present: {
     title: 'PRESENT',
-    offsetText: '0.00s',
     textClass: 'text-present',
   },
   future: {
     title: 'FUTURE',
-    offsetText: '+4.00s',
     textClass: 'text-future',
   },
 };
+
+function formatOffsetBadge(seconds: number): string {
+  const sign = seconds > 0 ? '+' : seconds < 0 ? '-' : '';
+  return `${sign}${Math.abs(seconds).toFixed(2)}s`;
+}
 
 function readInitialLevelId(): string {
   const param = new URLSearchParams(window.location.search).get('levelId');
@@ -109,11 +113,19 @@ export function GameViewport({ mode }: GameViewportProps) {
     lastHudSyncRef.current = now;
 
     setHud((prev) => {
+      const prevCooldown = prev.futureStatus?.coolingDown ?? false;
+      const nextCooldown = snap.futureStatus?.coolingDown ?? false;
+      const cooldownChanged =
+        prevCooldown !== nextCooldown ||
+        (nextCooldown &&
+          Math.abs((prev.futureStatus?.remainingSec ?? 0) - (snap.futureStatus?.remainingSec ?? 0)) >=
+            0.08);
       if (
         prev.hasSnapshot &&
         prev.levelId === snap.levelId &&
         prev.activeTutorialId === snap.activeTutorialId &&
         prev.levelCleared === snap.levelCleared &&
+        !cooldownChanged &&
         Math.abs(prev.worldTime - snap.worldTime) < 0.04
       ) {
         return prev;
@@ -124,6 +136,7 @@ export function GameViewport({ mode }: GameViewportProps) {
         activeTutorialId: snap.activeTutorialId,
         levelCleared: snap.levelCleared,
         hasSnapshot: true,
+        futureStatus: snap.futureStatus,
       };
     });
   }, []);
@@ -132,6 +145,7 @@ export function GameViewport({ mode }: GameViewportProps) {
     (levelId: string) => {
       const nextLevel = getLevelById(levelId);
       levelRef.current = nextLevel;
+      resizeWindowToLevel('present', nextLevel.id);
       const bounds = syncRef.current?.getMyBounds();
       const anchor = computeCenteredAnchor(nextLevel, bounds);
       const initial = createInitialSnapshot(nextLevel, anchor);
@@ -192,6 +206,7 @@ export function GameViewport({ mode }: GameViewportProps) {
       onSnapshot(snapshot) {
         if (snapshot.levelId !== levelRef.current.id) {
           levelRef.current = getLevelById(snapshot.levelId);
+          resizeWindowToLevel(mode, levelRef.current.id);
         }
         snapshotRef.current = snapshot;
         syncHudFromSnapshot(snapshot);
@@ -294,10 +309,26 @@ export function GameViewport({ mode }: GameViewportProps) {
   );
 
   const meta = MODE_META[mode];
-  const localClock = hud.worldTime + TIMELINE_OFFSET_SEC[mode];
+  const pastEnabled = isWindowEnabled(currentLevel, 'past');
+  const futureEnabled = isWindowEnabled(currentLevel, 'future');
+  const modeEnabled = isWindowEnabled(currentLevel, mode);
+  const pastOffset = getTimelineOffset(currentLevel, 'past');
+  const presentOffset = getTimelineOffset(currentLevel, 'present');
+  const futureOffset = getTimelineOffset(currentLevel, 'future');
+  const modeOffset = getTimelineOffset(currentLevel, mode);
+  const localClock = hud.worldTime + modeOffset;
   const presentMissing = mode !== 'present' && missingModes.includes('present');
   const peerMissingModes =
-    mode === 'present' ? missingModes.filter((m) => m !== 'present') : [];
+    mode === 'present'
+      ? missingModes.filter((m) => m !== 'present' && isWindowEnabled(currentLevel, m))
+      : [];
+  const futureCoolingDown = Boolean(hud.futureStatus?.coolingDown);
+  const futureCooldownRemaining = hud.futureStatus?.remainingSec ?? 0;
+  const futureCooldownTotal = Math.max(0.1, hud.futureStatus?.cooldownTotalSec ?? 4.0);
+  const futureCooldownProgress = Math.max(
+    0,
+    Math.min(1, 1 - futureCooldownRemaining / futureCooldownTotal)
+  );
 
   return (
     <div data-timeline={mode} className="temple-viewport relative h-screen w-screen overflow-hidden select-none">
@@ -308,7 +339,7 @@ export function GameViewport({ mode }: GameViewportProps) {
         <div className="flex shrink-0 items-center gap-2">
           <span className="temple-mode-dot h-2 w-2 rounded-full" />
           <span className="font-mono text-[13px] tabular-nums">
-            {meta.title} &nbsp; {meta.offsetText}
+            {meta.title} &nbsp; {formatOffsetBadge(modeOffset)}
           </span>
         </div>
         <div className="flex min-w-0 items-center gap-3 font-mono text-[10px] tabular-nums">
@@ -317,8 +348,39 @@ export function GameViewport({ mode }: GameViewportProps) {
         </div>
       </header>
 
+      {/* Disabled window overlay (e.g. PAST.exe in Level 3) */}
+      {mode !== 'present' && !modeEnabled && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-slate-900/65 p-4 backdrop-blur-sm">
+          <div className="cf-glass-strong max-w-xs rounded-2xl p-4 text-center">
+            <div className={`font-mono text-[10px] font-semibold uppercase tracking-[0.2em] ${meta.textClass}`}>
+              {meta.title}.exe OFFLINE IN THIS LEVEL
+            </div>
+            <p className="mt-1.5 text-xs text-ink-muted">
+              Only PRESENT & FUTURE are active here. Keep this window open or switch back for earlier levels.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Quantum FUTURE cooldown dark overlay */}
+      {mode === 'future' && modeEnabled && hud.hasSnapshot && !presentMissing && futureCoolingDown && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-slate-900/72 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-[210px] rounded-2xl border border-future/40 bg-slate-950/75 px-4 py-3 text-center text-white shadow-lg">
+            <div className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-violet-200">
+              RECHARGING {futureCooldownRemaining.toFixed(1)}s
+            </div>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/20">
+              <div
+                className="h-full rounded-full bg-violet-400 transition-[width] duration-75"
+                style={{ width: `${Math.round(futureCooldownProgress * 100)}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Waiting / missing PRESENT overlay in PAST and FUTURE windows */}
-      {mode !== 'present' && (!hud.hasSnapshot || presentMissing) && (
+      {mode !== 'present' && modeEnabled && (!hud.hasSnapshot || presentMissing) && (
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-4">
           <div className="cf-glass-strong pointer-events-auto max-w-xs rounded-2xl p-4 text-center">
             <div className={`font-mono text-[10px] font-semibold uppercase tracking-[0.2em] ${meta.textClass}`}>
@@ -355,6 +417,11 @@ export function GameViewport({ mode }: GameViewportProps) {
           <TutorialOverlay
             message={activeTutorialStep?.message ?? null}
             highlightWindow={activeTutorialStep?.highlightWindow}
+            offsetSec={
+              activeTutorialStep?.highlightWindow
+                ? getTimelineOffset(currentLevel, activeTutorialStep.highlightWindow)
+                : undefined
+            }
           />
 
           <div className="cf-glass-strong pointer-events-auto flex flex-wrap items-center justify-center gap-3 rounded-full px-4 py-1.5">
@@ -370,14 +437,14 @@ export function GameViewport({ mode }: GameViewportProps) {
             <div className="flex items-center gap-1.5">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  missingModes.includes('past') ? 'bg-slate-300' : 'bg-past'
+                  !pastEnabled || missingModes.includes('past') ? 'bg-slate-300' : 'bg-past'
                 }`}
               />
               <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
                 PAST
               </span>
               <span className="font-mono text-[11px] font-semibold tabular-nums text-ink">
-                {formatClock(hud.worldTime + TIMELINE_OFFSET_SEC.past)}
+                {pastEnabled ? formatClock(hud.worldTime + pastOffset) : 'OFF'}
               </span>
             </div>
 
@@ -389,7 +456,7 @@ export function GameViewport({ mode }: GameViewportProps) {
                 NOW
               </span>
               <span className="font-mono text-[11px] font-semibold tabular-nums text-ink">
-                {formatClock(hud.worldTime)}
+                {formatClock(hud.worldTime + presentOffset)}
               </span>
             </div>
 
@@ -398,15 +465,23 @@ export function GameViewport({ mode }: GameViewportProps) {
             <div className="flex items-center gap-1.5">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  missingModes.includes('future') ? 'bg-slate-300' : 'bg-future'
+                  !futureEnabled || missingModes.includes('future') || futureCoolingDown
+                    ? 'bg-slate-300'
+                    : 'bg-future'
                 }`}
               />
               <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
                 FUTURE
               </span>
-              <span className="font-mono text-[11px] font-semibold tabular-nums text-ink">
-                {formatClock(hud.worldTime + TIMELINE_OFFSET_SEC.future)}
-              </span>
+              {futureEnabled && futureCoolingDown ? (
+                <span className="rounded-full bg-future-soft px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-future">
+                  RECHARGING {futureCooldownRemaining.toFixed(1)}s
+                </span>
+              ) : (
+                <span className="font-mono text-[11px] font-semibold tabular-nums text-ink">
+                  {futureEnabled ? formatClock(hud.worldTime + futureOffset) : 'OFF'}
+                </span>
+              )}
             </div>
 
             {peerMissingModes.length > 0 && (

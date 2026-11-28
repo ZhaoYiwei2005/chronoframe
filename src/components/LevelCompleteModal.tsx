@@ -62,7 +62,7 @@ export function LevelCompleteModal({
             </button>
           ) : (
             <span className="rounded-full border border-present/40 bg-present-soft px-4 py-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-present">
-              Milestone 1 Complete
+              All Levels Synced
             </span>
           )}
         </div>

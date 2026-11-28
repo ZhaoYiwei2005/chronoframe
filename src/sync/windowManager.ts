@@ -4,8 +4,10 @@
  * and Chrome title-bar / viewport screen offset calculation.
  */
 
+import { isWindowEnabled } from '../shared/types';
 import type { TimelineMode } from '../shared/types';
 import type { WindowBounds } from '../shared/protocol';
+import { getLevelById } from '../levels';
 import { getSyncTimestamp } from './clock';
 
 export interface LaunchResult {
@@ -64,15 +66,42 @@ export function buildWindowUrl(mode: TimelineMode, levelId?: string): string {
   return url.href;
 }
 
-function computeWindowLayout(mode: TimelineMode) {
+function getWindowSize(mode: TimelineMode, levelId?: string): { width: number; height: number } {
+  const fallback = WINDOW_SIZES[mode];
+  if (!levelId) return fallback;
+  const level = getLevelById(levelId);
+  return {
+    width: level.windows?.[mode]?.width ?? fallback.width,
+    height: level.windows?.[mode]?.height ?? fallback.height,
+  };
+}
+
+export function resizeWindowToLevel(mode: TimelineMode, levelId: string): void {
+  if (typeof window === 'undefined') return;
+  const target = getWindowSize(mode, levelId);
+  if (Math.abs(window.innerWidth - target.width) <= 4 && Math.abs(window.innerHeight - target.height) <= 4) {
+    return;
+  }
+  const chromeW = Math.max(0, Math.min(48, window.outerWidth - window.innerWidth));
+  const chromeH = Math.max(0, Math.min(160, window.outerHeight - window.innerHeight));
+  try {
+    window.resizeTo(target.width + chromeW, target.height + chromeH);
+  } catch {
+    /* Non-popup tabs or restricted environments may ignore resizeTo. */
+  }
+}
+
+function computeWindowLayout(mode: TimelineMode, levelId?: string) {
   const screen = window.screen as Screen & { availLeft?: number; availTop?: number };
   const leftEdge = screen.availLeft ?? 0;
   const topEdge = screen.availTop ?? 0;
   const availableWidth = Math.max(1, screen.availWidth);
   const availableHeight = Math.max(1, screen.availHeight);
-  const width = Math.min(WINDOW_SIZES[mode].width, availableWidth);
-  const height = Math.min(WINDOW_SIZES[mode].height, availableHeight);
-  const presentWidth = Math.min(WINDOW_SIZES.present.width, availableWidth);
+  const targetSize = getWindowSize(mode, levelId);
+  const presentTarget = getWindowSize('present', levelId);
+  const width = Math.min(targetSize.width, availableWidth);
+  const height = Math.min(targetSize.height, availableHeight);
+  const presentWidth = Math.min(presentTarget.width, availableWidth);
   const presentLeft = leftEdge + (availableWidth - presentWidth) / 2;
   const requestedLeft = mode === 'present' ? presentLeft
     : mode === 'past' ? presentLeft - width - 16
@@ -96,7 +125,7 @@ export function launchWindow(mode: TimelineMode, levelId?: string, options?: Lau
     if (!existing && options?.activeModes && new Set(options.activeModes).has(mode)) return true;
   }
 
-  const { width, height, left, top } = computeWindowLayout(mode);
+  const { width, height, left, top } = computeWindowLayout(mode, levelId);
   try {
     // An empty URL reacquires an existing named window without navigating it.
     const opened = window.open('', WINDOW_NAMES[mode],
@@ -125,8 +154,10 @@ export function launchWindow(mode: TimelineMode, levelId?: string, options?: Lau
 export function launchAllWindows(levelId: string, options?: LaunchOptions): LaunchResult {
   // Materialize once: activeModes can be a single-use generator.
   const launchOptions = { ...options, activeModes: new Set(options?.activeModes) };
+  const level = levelId ? getLevelById(levelId) : undefined;
   const result: LaunchResult = { opened: [], blocked: [] };
   for (const mode of LAUNCH_ORDER) {
+    if (level && !isWindowEnabled(level, mode)) continue;
     const succeeded = launchWindow(mode, levelId, launchOptions);
     result[succeeded ? 'opened' : 'blocked'].push(mode);
   }
