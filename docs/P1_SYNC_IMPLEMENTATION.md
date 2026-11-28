@@ -4,7 +4,7 @@
 
 个人开发分支：`feat/xiawuuu-sync`，从 `feat/sync` 的 `c52bf69` 创建，已包含跨窗口时间戳修复。后续 P1 工作在此分支进行。
 
-本文是待实施计划与 Agent 执行规格。除时间戳修复外，以下功能尚未完成。
+本文保留实施规格；实际完成情况和验证边界见文末“执行记录”。
 
 ## 目标与范围
 
@@ -292,7 +292,7 @@ renderFrame(ctx, mode, level, snapshot, sync.getMyBounds());
 
 ## 当前环境限制与后续范围
 
-- 当前本地仓库尚未安装 `node_modules`，编码前须先确认本机网络可完成 `npm install` 并跑通 `npm run build`；不能把纯单测结果等同于完整 TypeScript + Vite 构建通过。
+- 环境基线已完成：依赖由用户安装，Agent 已独立跑通 TypeScript + Vite 构建；阶段 5 继续执行完整回归与构建。
 - 固定 channel 名和仅 `mode` 标识意味着 MVP 面向单场游戏。多个独立游戏会话、窗口实例 ID、精确故障检测和自动接管属于后续协议扩展，不在本轮引入。
 - 不在本轮实现关卡、物理、故事视频、AWS 部署或跨设备同步。
 
@@ -310,3 +310,17 @@ renderFrame(ctx, mode, level, snapshot, sync.getMyBounds());
 - 本轮范围：团队 Milestone 1 的 P1 多窗口与同步部分，按本文阶段 0 → 5 实施。
 - 阶段 0 已完成：用户在本机安装依赖后，Agent 复查 `npm run build` 成功（TypeScript + Vite 6.4.6）；采用本文冻结接口，不修改共享协议或其他人员目录。
 - 开始实施时本文已有用户更新的执行规格；保留这些更新，并随首个功能提交记录。
+
+| 阶段 | 状态与证据 | 提交 |
+| --- | --- | --- |
+| 1 | 三窗口启动、复用、拦截与屏幕布局；14 项测试通过 | `6b18498` |
+| 2 | 校准、边框钳制与覆盖判定；新增 18 项测试通过 | `b7fb7d5` |
+| 3 | 物理键映射、输入合并与释放；新增 17 项测试通过 | `16a2b6b` |
+| 4 | 生命周期、位置/心跳、快照、输入锁存；31 项测试通过 | `eada385` |
+| 5 | 调试与统一入口、接入说明、真实 Node BroadcastChannel 集成、回归补齐；自动化共 91 项，另有独立浏览器测试页 | 本阶段提交 |
+
+验证命令：`node tests/run.mjs`（复用 esbuild，临时产物自动清理）及 `npm run build`。不修改 package.json，不新增依赖。
+
+实机验收边界：Chrome 已发现，但启动 Vite 被执行环境拒绝（`listen EPERM 127.0.0.1:5173`），所以没有宣称真实弹窗/拖动对齐已经通过。浏览器测试页、启动方法和逐项检查见 [P1_SYNC_VALIDATION.md](./P1_SYNC_VALIDATION.md)。完整 Level 1 需 P2/P4 接入，Windows 验证亦待队友协作。
+
+按阶段建立了独立 PR 快照分支；GitHub push 因 DNS 解析失败受阻，实际远端 PR 尚未创建。正文与命令见 [P1_SYNC_PR_HANDOFF.md](./P1_SYNC_PR_HANDOFF.md)。
