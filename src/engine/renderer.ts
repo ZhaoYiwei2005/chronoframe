@@ -1,19 +1,682 @@
 /**
  * [Person 2 — feat/engine]
  * 60 FPS HTML5 Canvas renderer for PAST (-2.0s), PRESENT (0.0s), and FUTURE (+2.0s).
+ * Uses desktop-coordinate translation so all 3 windows stay pixel-aligned.
  */
 
-import { LevelConfig, TimelineMode } from '../shared/types';
-import { WindowBounds, WorldSnapshot } from '../shared/protocol';
+import {
+  LevelConfig,
+  Rect,
+  TIMELINE_OFFSET_SEC,
+  TimelineMode,
+} from '../shared/types';
+import { EchoState, WindowBounds, WorldSnapshot } from '../shared/protocol';
+import { getOverlapRect } from '../sync/overlap';
+import { ECHO_HEIGHT, ECHO_WIDTH, PALETTES, TimelinePalette } from './constants';
+import {
+  EvaluatedBridge,
+  EvaluatedGate,
+  EvaluatedLaser,
+  EvaluatedLever,
+  EvaluatedWorld,
+  evaluateWorld,
+} from './timeline';
+
+function drawPillBadge(
+  ctx: CanvasRenderingContext2D,
+  centerX: number,
+  bottomY: number,
+  text: string,
+  accentColor: string,
+  progress?: number
+): void {
+  ctx.save();
+  ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  const textW = ctx.measureText(text).width;
+  const padX = 8;
+  const boxW = Math.max(64, textW + padX * 2);
+  const boxH = progress !== undefined ? 24 : 18;
+  const x = centerX - boxW / 2;
+  const y = bottomY - boxH;
+
+  ctx.fillStyle = 'rgba(7, 10, 16, 0.88)';
+  ctx.strokeStyle = accentColor;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(x, y, boxW, boxH, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, centerX, y + 9);
+
+  if (progress !== undefined) {
+    const barX = x + 6;
+    const barY = y + 17;
+    const barW = boxW - 12;
+    const clamped = Math.max(0, Math.min(1, progress));
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.25)';
+    ctx.fillRect(barX, barY, barW, 3);
+    ctx.fillStyle = accentColor;
+    ctx.fillRect(barX, barY, barW * clamped, 3);
+  }
+  ctx.restore();
+}
+
+function drawCyberGrid(
+  ctx: CanvasRenderingContext2D,
+  level: LevelConfig,
+  palette: TimelinePalette,
+  offsetX: number,
+  offsetY: number,
+  viewW: number,
+  viewH: number
+): void {
+  const minor = 32;
+  const major = 128;
+
+  const worldLeft = -offsetX;
+  const worldTop = -offsetY;
+  const worldRight = worldLeft + viewW;
+  const worldBottom = worldTop + viewH;
+
+  const startX = Math.floor(worldLeft / minor) * minor;
+  const startY = Math.floor(worldTop / minor) * minor;
+
+  ctx.save();
+  ctx.lineWidth = 1;
+
+  for (let x = startX; x <= worldRight; x += minor) {
+    ctx.strokeStyle = x % major === 0 ? palette.gridMajor : palette.gridMinor;
+    ctx.beginPath();
+    ctx.moveTo(x + 0.5, worldTop);
+    ctx.lineTo(x + 0.5, worldBottom);
+    ctx.stroke();
+  }
+
+  for (let y = startY; y <= worldBottom; y += minor) {
+    ctx.strokeStyle = y % major === 0 ? palette.gridMajor : palette.gridMinor;
+    ctx.beginPath();
+    ctx.moveTo(worldLeft, y + 0.5);
+    ctx.lineTo(worldRight, y + 0.5);
+    ctx.stroke();
+  }
+
+  // Subtle level arena frame
+  ctx.strokeStyle = palette.accentMuted;
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(0, 0, level.worldWidth, level.worldHeight);
+  ctx.restore();
+}
+
+function drawPlatforms(
+  ctx: CanvasRenderingContext2D,
+  platforms: Array<Rect & { id: string }>,
+  palette: TimelinePalette
+): void {
+  ctx.save();
+  for (const p of platforms) {
+    ctx.fillStyle = palette.platformFill;
+    ctx.fillRect(p.x, p.y, p.w, p.h);
+
+    // Subtle interior panel lines
+    ctx.strokeStyle = palette.platformInner;
+    ctx.lineWidth = 1;
+    for (let gx = p.x + 32; gx < p.x + p.w; gx += 32) {
+      ctx.beginPath();
+      ctx.moveTo(gx + 0.5, p.y + 4);
+      ctx.lineTo(gx + 0.5, p.y + p.h);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = palette.accentMuted;
+    ctx.strokeRect(p.x + 0.5, p.y + 0.5, p.w - 1, p.h - 1);
+
+    // Neon top surface trim
+    ctx.shadowColor = palette.accent;
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = palette.platformStroke;
+    ctx.fillRect(p.x, p.y, p.w, 3);
+    ctx.shadowBlur = 0;
+  }
+  ctx.restore();
+}
+
+function drawSpikes(
+  ctx: CanvasRenderingContext2D,
+  spikes: Array<Rect & { id: string }>,
+  palette: TimelinePalette
+): void {
+  ctx.save();
+  const toothW = 12;
+
+  for (const spike of spikes) {
+    const baseH = 5;
+    const tipY = spike.y;
+    const baseY = spike.y + spike.h - baseH;
+
+    ctx.fillStyle = '#1f2937';
+    ctx.fillRect(spike.x, baseY, spike.w, baseH);
+    ctx.fillStyle = palette.accentMuted;
+    ctx.fillRect(spike.x, baseY, spike.w, 1.5);
+
+    const count = Math.max(1, Math.floor(spike.w / toothW));
+    const actualToothW = spike.w / count;
+
+    for (let i = 0; i < count; i++) {
+      const tx = spike.x + i * actualToothW;
+      const midX = tx + actualToothW / 2;
+
+      // Left highlight facet
+      ctx.fillStyle = '#cbd5e1';
+      ctx.beginPath();
+      ctx.moveTo(tx, baseY);
+      ctx.lineTo(midX, tipY);
+      ctx.lineTo(midX, baseY);
+      ctx.closePath();
+      ctx.fill();
+
+      // Right shaded facet
+      ctx.fillStyle = '#64748b';
+      ctx.beginPath();
+      ctx.moveTo(midX, tipY);
+      ctx.lineTo(tx + actualToothW, baseY);
+      ctx.lineTo(midX, baseY);
+      ctx.closePath();
+      ctx.fill();
+
+      // Danger tip glint
+      ctx.fillStyle = '#f43f5e';
+      ctx.fillRect(midX - 1, tipY, 2, 3);
+    }
+  }
+  ctx.restore();
+}
+
+function drawBridges(
+  ctx: CanvasRenderingContext2D,
+  bridges: EvaluatedBridge[],
+  worldTime: number,
+  palette: TimelinePalette
+): void {
+  ctx.save();
+  for (const b of bridges) {
+    if (b.solid) {
+      const urgent = b.crumbleRemaining !== null && b.crumbleRemaining < 0.6;
+      const jitterX = urgent ? Math.sin(worldTime * 55) * 1.5 : 0;
+      const jitterY = urgent ? Math.cos(worldTime * 42) * 1.0 : 0;
+      const bx = b.x + jitterX;
+      const by = b.y + jitterY;
+
+      // Under-bridge support brackets
+      ctx.fillStyle = palette.accentMuted;
+      ctx.beginPath();
+      ctx.moveTo(bx, by + b.h);
+      ctx.lineTo(bx + 18, by + b.h);
+      ctx.lineTo(bx, by + b.h + 12);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(bx + b.w, by + b.h);
+      ctx.lineTo(bx + b.w - 18, by + b.h);
+      ctx.lineTo(bx + b.w, by + b.h + 12);
+      ctx.closePath();
+      ctx.fill();
+
+      // Main bridge deck
+      ctx.shadowColor = urgent ? '#ef4444' : palette.bridgeStroke;
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = urgent ? 'rgba(239, 68, 68, 0.32)' : palette.bridgeFill;
+      ctx.fillRect(bx, by, b.w, b.h);
+      ctx.shadowBlur = 0;
+
+      ctx.strokeStyle = urgent ? '#f87171' : palette.bridgeStroke;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(bx + 1, by + 1, b.w - 2, b.h - 2);
+
+      // Deck segments
+      ctx.strokeStyle = palette.accentBright;
+      ctx.lineWidth = 1;
+      for (let sx = bx + 20; sx < bx + b.w - 4; sx += 20) {
+        ctx.beginPath();
+        ctx.moveTo(sx, by + 3);
+        ctx.lineTo(sx, by + b.h - 3);
+        ctx.stroke();
+      }
+
+      if (b.crumbleRemaining !== null && b.crumbleRemaining > 0) {
+        const maxWindow = b.crumbleDelay + 2.0;
+        const ratio = b.crumbleRemaining / maxWindow;
+        const badgeColor = urgent ? '#f87171' : '#fbbf24';
+        drawPillBadge(
+          ctx,
+          bx + b.w / 2,
+          by - 8,
+          `CRUMBLE IN ${b.crumbleRemaining.toFixed(1)}s`,
+          badgeColor,
+          ratio
+        );
+      }
+    } else {
+      // Crumbled ghost silhouette
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2);
+      ctx.setLineDash([]);
+
+      ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
+      ctx.textAlign = 'center';
+      ctx.fillText('CRUMBLED', b.x + b.w / 2, b.y - 6);
+    }
+  }
+  ctx.restore();
+}
+
+function drawLevers(
+  ctx: CanvasRenderingContext2D,
+  levers: EvaluatedLever[]
+): void {
+  ctx.save();
+  for (const lever of levers) {
+    const baseY = lever.y + 8;
+    const angle = lever.pulled ? 0.55 : -0.55;
+    const handleLen = 22;
+    const tipX = lever.x + Math.sin(angle) * handleLen;
+    const tipY = baseY - 6 - Math.cos(angle) * handleLen;
+    const color = lever.pulled ? '#34d399' : '#f43f5e';
+
+    // Lever arm
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(lever.x, baseY - 6);
+    ctx.lineTo(tipX, tipY);
+    ctx.stroke();
+
+    // Glowing handle orb
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(tipX, tipY, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // Pedestal base
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(lever.x - 10, baseY - 6, 20, 6);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(lever.x - 10, baseY - 6, 20, 6);
+
+    ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = lever.pulled ? '#6ee7b7' : '#fda4af';
+    ctx.textAlign = 'center';
+    ctx.fillText(lever.pulled ? 'ACTIVE' : 'LEVER', lever.x, baseY - 34);
+  }
+  ctx.restore();
+}
+
+function drawGates(
+  ctx: CanvasRenderingContext2D,
+  gates: EvaluatedGate[],
+  mode: TimelineMode,
+  palette: TimelinePalette
+): void {
+  ctx.save();
+  for (const gate of gates) {
+    // Outer industrial gate frame
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.7)';
+    ctx.fillRect(gate.x, gate.y, gate.w, gate.h);
+    ctx.strokeStyle = palette.accent;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(gate.x, gate.y, gate.w, gate.h);
+
+    // Top shutter housing
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(gate.x - 3, gate.y - 6, gate.w + 6, 8);
+
+    // Retractable shutter door
+    const closedH = Math.max(0, gate.h * (1 - gate.openRatio));
+    if (closedH > 1) {
+      ctx.fillStyle = gate.state === 'charging' ? 'rgba(56, 189, 248, 0.32)' : 'rgba(51, 65, 85, 0.9)';
+      ctx.fillRect(gate.x + 2, gate.y + 2, gate.w - 4, closedH - 2);
+
+      // Horizontal shutter ribs
+      ctx.strokeStyle = gate.state === 'charging' ? palette.accent : '#64748b';
+      ctx.lineWidth = 1;
+      for (let sy = gate.y + 10; sy < gate.y + closedH - 2; sy += 10) {
+        ctx.beginPath();
+        ctx.moveTo(gate.x + 3, sy);
+        ctx.lineTo(gate.x + gate.w - 3, sy);
+        ctx.stroke();
+      }
+
+      // Bottom edge glow
+      ctx.fillStyle = gate.solid ? '#f43f5e' : '#34d399';
+      ctx.fillRect(gate.x + 2, gate.y + closedH - 2, gate.w - 4, 2);
+    }
+
+    // Status badge above gate
+    const badgeCenterX = gate.x + gate.w / 2;
+    const badgeBottomY = gate.y - 10;
+    if (gate.state === 'closed') {
+      drawPillBadge(ctx, badgeCenterX, badgeBottomY, 'LOCKED', '#f43f5e');
+    } else if (gate.state === 'charging') {
+      const pct = Math.round(gate.openRatio * 100);
+      drawPillBadge(ctx, badgeCenterX, badgeBottomY, `CHARGING ${pct}%`, '#38bdf8', gate.openRatio);
+    } else {
+      const label = mode === 'future' ? 'OPEN (+2.0s)' : 'OPEN';
+      drawPillBadge(ctx, badgeCenterX, badgeBottomY, label, mode === 'future' ? '#c084fc' : '#34d399');
+    }
+  }
+  ctx.restore();
+}
+
+function drawLasers(
+  ctx: CanvasRenderingContext2D,
+  lasers: EvaluatedLaser[],
+  worldTime: number,
+  palette: TimelinePalette
+): void {
+  ctx.save();
+  for (const laser of lasers) {
+    const bottomY = laser.y + laser.height;
+
+    // Ceiling emitter housing
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(laser.x - 12, laser.y - 8, 24, 10);
+    ctx.strokeStyle = palette.accent;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(laser.x - 12, laser.y - 8, 24, 10);
+
+    // Emitter lens LED
+    const ledColor =
+      laser.state === 'firing' ? '#f43f5e' : laser.state === 'warning' ? '#fbbf24' : '#475569';
+    ctx.fillStyle = ledColor;
+    ctx.beginPath();
+    ctx.arc(laser.x, laser.y + 3, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (laser.state === 'warning') {
+      const pulse = 0.4 + 0.6 * Math.abs(Math.sin(worldTime * (6 + 10 * laser.warningIntensity)));
+      ctx.strokeStyle = `rgba(251, 191, 36, ${pulse.toFixed(2)})`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 7]);
+      ctx.lineDashOffset = -worldTime * 48;
+      ctx.beginPath();
+      ctx.moveTo(laser.x, laser.y + 5);
+      ctx.lineTo(laser.x, bottomY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Floor warning reticle
+      ctx.strokeStyle = `rgba(251, 191, 36, ${pulse.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.moveTo(laser.x - 10, bottomY - 1);
+      ctx.lineTo(laser.x + 10, bottomY - 1);
+      ctx.stroke();
+
+      ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.fillStyle = '#fde68a';
+      ctx.textAlign = 'center';
+      ctx.fillText(`! ${laser.timeUntilFire.toFixed(1)}s`, laser.x, laser.y - 14);
+    } else if (laser.state === 'firing') {
+      // Outer neon glow beam
+      ctx.shadowColor = palette.laserGlow;
+      ctx.shadowBlur = 18;
+      ctx.fillStyle = palette.laserGlow;
+      ctx.fillRect(laser.x - 6, laser.y + 4, 12, laser.height - 4);
+
+      // White-hot inner core
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = palette.laserCore;
+      ctx.fillRect(laser.x - 2, laser.y + 4, 4, laser.height - 4);
+
+      // Floor spark flare
+      const flareR = 6 + Math.sin(worldTime * 40) * 2;
+      ctx.fillStyle = palette.laserCore;
+      ctx.beginPath();
+      ctx.arc(laser.x, bottomY - 2, flareR, Math.PI, 0);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawPortal(
+  ctx: CanvasRenderingContext2D,
+  portal: Rect,
+  worldTime: number
+): void {
+  ctx.save();
+  const cx = portal.x + portal.w / 2;
+  const cy = portal.y + portal.h / 2;
+  const pulse = 1 + Math.sin(worldTime * 4) * 0.05;
+
+  // Outer portal ring
+  ctx.shadowColor = '#c084fc';
+  ctx.shadowBlur = 16;
+  ctx.strokeStyle = '#e879f9';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, (portal.w / 2) * pulse, (portal.h / 2) * pulse, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Inner bright glow fill
+  const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, portal.h / 2);
+  grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+  grad.addColorStop(0.45, 'rgba(216, 180, 254, 0.55)');
+  grad.addColorStop(1, 'rgba(168, 85, 247, 0.05)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, (portal.w / 2 - 3) * pulse, (portal.h / 2 - 3) * pulse, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Floating diamond core
+  const bobY = cy + Math.sin(worldTime * 3.2) * 4;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.moveTo(cx, bobY - 12);
+  ctx.lineTo(cx + 9, bobY);
+  ctx.lineTo(cx, bobY + 12);
+  ctx.lineTo(cx - 9, bobY);
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = '#f3e8ff';
+  ctx.textAlign = 'center';
+  ctx.fillText('SYNC CORE', cx, portal.y - 10);
+  ctx.restore();
+}
+
+function drawEcho(
+  ctx: CanvasRenderingContext2D,
+  echo: EchoState,
+  worldTime: number
+): void {
+  ctx.save();
+  const cx = echo.x + ECHO_WIDTH / 2;
+
+  if (echo.dead) {
+    // Glitch shatter particles on death
+    ctx.fillStyle = '#67e8f9';
+    for (let i = 0; i < 8; i++) {
+      const angle = (i / 8) * Math.PI * 2 + worldTime * 10;
+      const dist = 6 + ((worldTime * 90) % 18);
+      const px = cx + Math.cos(angle) * dist - 2;
+      const py = echo.y + ECHO_HEIGHT / 2 + Math.sin(angle) * dist - 2;
+      ctx.fillRect(px, py, 4, 4);
+    }
+    ctx.restore();
+    return;
+  }
+
+  const isMoving = Math.abs(echo.vx) > 10 && echo.grounded;
+  const walkPhase = isMoving ? Math.sin(worldTime * 16) : 0;
+  const bobY = isMoving ? Math.abs(Math.cos(worldTime * 16)) * -2 : 0;
+
+  // Ground shadow
+  if (echo.grounded) {
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+    ctx.beginPath();
+    ctx.ellipse(cx, echo.y + ECHO_HEIGHT, 10, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.shadowColor = '#22d3ee';
+  ctx.shadowBlur = 12;
+
+  // Legs
+  const legTopY = echo.y + 29 + bobY;
+  const leftLegOffset = echo.grounded ? walkPhase * 4 : -2;
+  const rightLegOffset = echo.grounded ? -walkPhase * 4 : 2;
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+
+  ctx.beginPath();
+  ctx.moveTo(cx - 4, legTopY);
+  ctx.lineTo(cx - 4 + leftLegOffset, echo.y + ECHO_HEIGHT - 1);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(cx + 4, legTopY);
+  ctx.lineTo(cx + 4 + rightLegOffset, echo.y + ECHO_HEIGHT - 1);
+  ctx.stroke();
+
+  // Torso
+  ctx.fillStyle = '#0891b2';
+  ctx.strokeStyle = '#67e8f9';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(cx - 6, echo.y + 18 + bobY, 12, 12, 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Head
+  const headX = echo.x + 2;
+  const headY = echo.y + bobY;
+  const headW = ECHO_WIDTH - 4;
+  const headH = 18;
+  ctx.fillStyle = '#0c4a6e';
+  ctx.strokeStyle = '#67e8f9';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(headX, headY, headW, headH, 3);
+  ctx.fill();
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // Directional glowing eyes
+  const eyeOffsetX = echo.facing * 2.5;
+  ctx.fillStyle = '#e0f2fe';
+  ctx.fillRect(cx - 5 + eyeOffsetX, headY + 6, 3, 4);
+  ctx.fillRect(cx + 2 + eyeOffsetX, headY + 6, 3, 4);
+
+  ctx.restore();
+}
+
+function drawViewportChrome(
+  ctx: CanvasRenderingContext2D,
+  mode: TimelineMode,
+  myBounds: WindowBounds,
+  allWindows: Partial<Record<TimelineMode, WindowBounds>> | undefined,
+  palette: TimelinePalette
+): void {
+  ctx.save();
+
+  // Highlight overlapping foreign timeline regions
+  if (allWindows) {
+    const otherModes: TimelineMode[] = ['past', 'present', 'future'];
+    for (const otherMode of otherModes) {
+      if (otherMode === mode) continue;
+      const otherBounds = allWindows[otherMode];
+      if (!otherBounds) continue;
+      const overlap = getOverlapRect(myBounds, otherBounds);
+      if (!overlap) continue;
+
+      const localX = overlap.x - myBounds.viewportX;
+      const localY = overlap.y - myBounds.viewportY;
+      const otherPalette = PALETTES[otherMode];
+
+      ctx.strokeStyle = otherPalette.accent;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(localX + 1, localY + 1, Math.max(0, overlap.w - 2), Math.max(0, overlap.h - 2));
+      ctx.setLineDash([]);
+    }
+  }
+
+  // Outer neon window border
+  ctx.strokeStyle = palette.borderGlow;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, 1, Math.max(0, myBounds.width - 2), Math.max(0, myBounds.height - 2));
+  ctx.restore();
+}
 
 export function renderFrame(
   ctx: CanvasRenderingContext2D,
   mode: TimelineMode,
-  _level: LevelConfig,
-  _snapshot: WorldSnapshot,
-  _myBounds: WindowBounds
+  level: LevelConfig,
+  snapshot: WorldSnapshot,
+  myBounds: WindowBounds,
+  allWindows?: Partial<Record<TimelineMode, WindowBounds>>
 ): void {
-  // TODO [P2]: Translate by desktop anchor, render cyber grid, evaluated entities, Echo, and timers.
-  ctx.fillStyle = mode === 'past' ? '#1a140a' : mode === 'future' ? '#140c20' : '#0d131c';
-  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+  const viewW = Math.max(1, myBounds.width || ctx.canvas.clientWidth || level.worldWidth);
+  const viewH = Math.max(1, myBounds.height || ctx.canvas.clientHeight || level.worldHeight);
+  const pixelW = Math.round(viewW * dpr);
+  const pixelH = Math.round(viewH * dpr);
+
+  if (ctx.canvas.width !== pixelW || ctx.canvas.height !== pixelH) {
+    ctx.canvas.width = pixelW;
+    ctx.canvas.height = pixelH;
+  }
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const palette = PALETTES[mode];
+  const localT = snapshot.worldTime + TIMELINE_OFFSET_SEC[mode];
+  const world: EvaluatedWorld = evaluateWorld(level, localT, snapshot.eventLog);
+
+  // Fill background
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, viewH);
+  bgGrad.addColorStop(0, palette.bg);
+  bgGrad.addColorStop(1, palette.bgSecondary);
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, viewW, viewH);
+
+  // Translate to desktop-aligned world space
+  const offsetX = snapshot.worldAnchor.x - myBounds.viewportX;
+  const offsetY = snapshot.worldAnchor.y - myBounds.viewportY;
+
+  ctx.save();
+  ctx.translate(offsetX, offsetY);
+
+  drawCyberGrid(ctx, level, palette, offsetX, offsetY, viewW, viewH);
+  drawPlatforms(ctx, world.platforms, palette);
+  drawPlatforms(
+    ctx,
+    world.movingPlatforms.map((mp) => ({ ...mp })),
+    palette
+  );
+  drawSpikes(ctx, world.spikes, palette);
+  drawBridges(ctx, world.bridges, snapshot.worldTime, palette);
+  drawLevers(ctx, world.levers);
+  drawGates(ctx, world.gates, mode, palette);
+  drawLasers(ctx, world.lasers, snapshot.worldTime, palette);
+  drawPortal(ctx, level.portal, snapshot.worldTime);
+  drawEcho(ctx, snapshot.echo, snapshot.worldTime);
+
+  ctx.restore();
+
+  drawViewportChrome(ctx, mode, myBounds, allWindows, palette);
 }
