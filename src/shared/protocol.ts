@@ -34,6 +34,13 @@ export interface EchoState {
   dead: boolean;
 }
 
+export interface FutureCooldownStatus {
+  coolingDown: boolean;
+  remainingSec: number;
+  cooldownTotalSec: number;
+  observedZoneId?: string;
+}
+
 export interface WorldSnapshot {
   levelId: string;
   worldTime: number;
@@ -42,6 +49,7 @@ export interface WorldSnapshot {
   activeTutorialId: string | null;
   levelCleared: boolean;
   worldAnchor: { x: number; y: number }; // Desktop origin of level (0,0)
+  futureStatus?: FutureCooldownStatus;
 }
 
 export type SyncMessage =
