@@ -135,7 +135,7 @@ export function startSync(mode: TimelineMode, options?: StartSyncOptions): SyncH
 2. **`worldAnchor` policy, pending integration agreement:** P2 should consider binding `WorldSnapshot.worldAnchor` to PRESENT's current `(viewportX, viewportY)`, rather than only its initial position, so accidentally dragging PRESENT does not move the level out of view. PAST / FUTURE remain aligned in absolute desktop pixels.
 3. **URLs and level parameters:** Use `/?mode=<past|present|future>&levelId=<levelId>`, for example `level-1`, while preserving the current pathname when building the actual URL. PRESENT reads `levelId` for initial setup. Explicit level selection uses the existing `LOAD_LEVEL` message. Reopening PAST / FUTURE does not select or reset a level.
 4. **Clock ownership:** `focusedAt` / `aliveAt` use milliseconds from `getSyncTimestamp()`. `worldTime` and `WorldEvent.at` remain simulation seconds. The synchronization runtime does not advance simulation time.
-5. **Input semantics:** `InputState` describes the current action state. P1's `runtime.ts` normalizes simultaneous left/right to both `false` and latches `jump` / `restart` rising edges for one input read, preserving taps shorter than 16 ms between physics steps. P2 must still detect rising edges for `jump` / `restart`, so a held `R` does not reset the game every frame.
+5. **Input semantics:** `InputState` describes the current action state. P1's `runtime.ts` normalizes simultaneous left/right to both `false` and latches `jump` / `restart` rising edges for one input read, preserving taps shorter than 16 ms between physics steps. P2's merged `stepPhysics` detects jump/restart rising edges internally, so a held `R` does not reset the game every frame; integration passes raw input without a second edge filter.
 6. **React StrictMode:** `src/main.tsx` enables `<StrictMode>`. P4 calls `handle.dispose()` from `useEffect` cleanup. Disposal must be idempotent and **must not send `WINDOW_CLOSED`**, preventing false closure during development remounts.
 7. **P4 integration:** `PopupHelpBanner` needs individual buttons and callbacks per mode, calling `launchWindow(mode, levelId, { activeModes })`. PAST / FUTURE show a waiting state until their first `WORLD_SNAPSHOT` and do not initialize their own game progress.
 
@@ -272,8 +272,8 @@ Keep `src/sync/channel.ts` as the transport wrapper. Add `src/sync/runtime.ts` i
 // P4: illustrative GameViewport.tsx useEffect setup.
 const sync = startSync(mode, {
   onSnapshot: (snap) => { latestSnapshotRef.current = snap; },
-  onLoadLevel: (id) => { if (mode === 'present') engine.loadLevel(id); },
-  onResetLevel: () => { if (mode === 'present') engine.resetLevel(); },
+  onLoadLevel: (id) => { if (mode === 'present') loadLevel(id); },
+  onResetLevel: () => { if (mode === 'present') resetLevel(); },
   onWindowsChange: (wins) => { setActiveModes(Object.keys(wins) as TimelineMode[]); },
 });
 return () => sync.dispose();
@@ -286,7 +286,7 @@ sync.publishSnapshot(snapshot);
 renderFrame(ctx, mode, level, snapshot, sync.getMyBounds());
 ```
 
-These are integration examples, not claims that the engine or GameViewport already implements these callbacks. When using the Stage 6 adapter, let that adapter own stepping, snapshot publication, and rendering rather than running this second loop.
+P2 now exports `createInitialSnapshot`, `stepPhysics`, and `renderFrame`. The `loadLevel` / `resetLevel` functions above are integration callbacks that replace PRESENT's state, and GameViewport wiring is still pending. See the current [integration guide](./P1_SYNC_INTEGRATION.md) for level-aware rendering and canvas ownership. When using the Stage 6 adapter, let it own stepping, snapshot publication, and rendering rather than running this second loop.
 
 ---
 
@@ -358,4 +358,4 @@ The subsequent worker/recovery follow-up passed 138 automated tests, the product
 
 Vite started successfully during the review follow-up, so the earlier `listen EPERM 127.0.0.1:5173` blocker is historical. The harness, launch instructions, and current browser acceptance evidence are in [P1_SYNC_VALIDATION.md](./P1_SYNC_VALIDATION.md). Full Level 1 validation requires P2 / P4 integration, and Windows validation requires a teammate's target device.
 
-Stage snapshot branches were created during implementation. The delivery target remains one consolidated PR. Current remote PR state has not been verified during this review follow-up.
+The original P1 delivery was merged in [PR #8](https://github.com/ZhaoYiwei2005/chronoframe/pull/8). This follow-up was rebased without conflicts onto `origin/main` at `e56a42a`, which includes P2 engine PR #9 and P4 Stage 0 PR #7. The updated guide reflects their actual APIs and accepted loop contract. Two real engine/loop regressions bring the rebased suite to 140 passing tests; both builds also pass. Teammates' engine, UI, shared contracts, and lockfile are unchanged by this follow-up PR.

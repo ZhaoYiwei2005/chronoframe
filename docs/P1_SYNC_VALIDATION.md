@@ -10,7 +10,7 @@ npm run build
 node tests/build-harness.mjs
 ```
 
-The latest 2026-11-28 follow-up passed all 138 tests with no failures, skipped tests, or TODOs, along with the TypeScript + Vite build. The earlier review passed 105 tests; the worker and launcher changes add 19 worker tests, 7 runtime regressions, and 7 launcher regressions. No npm dependencies were added, and `package.json` was unchanged. The test runner now bundles ES modules to preserve `import.meta.url` and removes its temporary output afterward.
+The latest 2026-11-28 follow-up passed all 140 tests with no failures, skipped tests, or TODOs, along with the TypeScript + Vite build. The earlier review passed 105 tests; worker and launcher changes brought that to 138, and rebasing onto `main` at `e56a42a` added two real P1/P2 integration tests. No npm dependencies were added, and `package.json` and the upstream lockfile were unchanged. The test runner bundles ES modules to preserve `import.meta.url` and removes its temporary output afterward.
 
 `node tests/build-harness.mjs` separately builds the real sync consumer and verifies that its JavaScript references an emitted heartbeat worker containing the BroadcastChannel transport. This passes and removes its temporary output. It matters because the placeholder production app does not yet import sync, so its normal build alone does not exercise worker asset bundling.
 
@@ -25,6 +25,7 @@ The latest 2026-11-28 follow-up passed all 138 tests with no failures, skipped t
 | Lifecycle | StrictMode remounts, idempotent disposal, `pagehide` ordering, listener/timer cleanup, and cleanup after initialization errors |
 | Transport/public API | Real Node BroadcastChannel self-delivery exclusion, unsubscription, structured cloning, and closure; clocks with distinct time origins, imports without a DOM, and debug reads without side effects |
 | Viewport loop | No redundant publications at 120Hz, initially paused cache seeding and late-window replay, PRESENT-only physics and publication, render-only PAST/FUTURE behavior, first-snapshot waiting, fixed 1/60-second steps, visibility recovery without hidden-time catch-up, a five-step catch-up cap, independent sync ownership after disposal, and a required PRESENT physics callback |
+| Rebased engine integration | Real `createInitialSnapshot` / `createPhysicsState` / `stepPhysics` through the sync loop: fixed-step movement and immutable snapshot publication at 120Hz rendering; raw held restart resets once until release/repress |
 
 ## Real Chrome Test Entry Point
 
@@ -59,7 +60,7 @@ All three test windows (Hub, PRESENT, and PAST) were closed afterward, and the t
 
 ### Worker and Launcher Follow-up, 2026-11-28
 
-A fresh native Chrome run on the final source launched PRESENT and PAST. Space in PAST changed the shared marker from `(160, 240)` to `(160, 190)`. Both peers remained online across multiple UI interactions lasting more than three seconds; this is ordinary short background observation, not a freeze or intensive-throttling test.
+A fresh native Chrome run on the worker/launcher implementation before the rebase launched PRESENT and PAST. Space in PAST changed the shared marker from `(160, 240)` to `(160, 190)`. Both peers remained online across multiple UI interactions lasting more than three seconds; this is ordinary short background observation, not a freeze or intensive-throttling test. The rebase preserved that sync implementation; automated checks and both builds were rerun afterward.
 
 After closing PAST, the Hub showed only PRESENT online. Reloading the Hub reset its received-snapshot counter from 1478 to 1 while preserving the shared marker and simulation time 23.23. Open PRESENT returned an already-active result without resetting state. The refreshed Hub had already received PRESENT's heartbeat, so this browser check used recovered `activeModes`; the empty-registry named-window path is covered by unit tests, not this UI run.
 
