@@ -19,6 +19,24 @@ export interface LaunchOptions {
   forceReload?: boolean;
 }
 
+export interface ViewportCalibration {
+  offsetX: number;
+  offsetY: number;
+}
+
+let viewportCalibration: ViewportCalibration = { offsetX: 0, offsetY: 0 };
+
+export function setViewportCalibration(calibration: ViewportCalibration): void {
+  if (!Number.isFinite(calibration.offsetX) || !Number.isFinite(calibration.offsetY)) {
+    throw new RangeError('Viewport calibration must contain finite offsets.');
+  }
+  viewportCalibration = { ...calibration };
+}
+
+export function getViewportCalibration(): ViewportCalibration {
+  return { ...viewportCalibration };
+}
+
 const WINDOW_NAMES: Record<TimelineMode, string> = {
   present: 'chronoframe-present',
   past: 'chronoframe-past',
@@ -97,12 +115,14 @@ export function launchAllWindows(levelId: string, options?: LaunchOptions): Laun
  * Pass focusedAt captured with getSyncTimestamp() on focus, retaining it between polls.
  */
 export function getMyWindowBounds(mode: TimelineMode, focusedAt: number): WindowBounds {
-  const borderX = Math.max(0, (window.outerWidth - window.innerWidth) / 2);
+  const widthDifference = window.outerWidth - window.innerWidth;
+  const borderX = widthDifference >= 0 && widthDifference <= 32 ? widthDifference / 2 : 0;
+  // Bottom-docked DevTools still affects this estimate; undock it or calibrate.
   const titleBarH = Math.max(0, window.outerHeight - window.innerHeight - borderX);
   return {
     mode,
-    viewportX: window.screenX + borderX,
-    viewportY: window.screenY + titleBarH,
+    viewportX: window.screenX + borderX + viewportCalibration.offsetX,
+    viewportY: window.screenY + titleBarH + viewportCalibration.offsetY,
     width: window.innerWidth,
     height: window.innerHeight,
     focusedAt,
