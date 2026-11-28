@@ -1,7 +1,11 @@
 # Level 04: Timeline Sandwich (working title, from PLAN.md)
 
+> **⏸ Parked: redundant with Level 1.** Level 1's laser sync already teaches the mismatch idea, so this
+> level is on hold and the Level 4 slot is open. The notes below are kept for reference (the timing
+> analysis may still help tune Level 1).
+
 **Teaches:** Using both windows together, and reusing them mid-run.
-**Status:** Idea. Can be built mostly with today's engine (lasers, bridges, levers/gates).
+**Status:** Parked.
 
 ## Settings
 

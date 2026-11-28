@@ -160,9 +160,11 @@ def window(canvas, mode, rect, draw_world, local_t, title_extra='', dark=None):
     if dark is not None:
         dp = Pen(layer)
         dp.rect(0, 0, ww, wh, fill=(100, 116, 139, 175))
-        dp.text(ww / 2, wh / 2 - 12, 'FORECAST RECHARGING', font(14, bold=True), (255, 255, 255), 'mm')
-        dp.rect(ww / 2 - 90, wh / 2 + 6, 180, 6, fill=(255, 255, 255, 90), r=3)
-        dp.rect(ww / 2 - 90, wh / 2 + 6, 180 * dark, 6, fill=(255, 255, 255, 230), r=3)
+        label, prog = dark
+        dp.text(ww / 2, wh / 2 - 12, label, font(14, bold=True), (255, 255, 255), 'mm')
+        if prog is not None:
+            dp.rect(ww / 2 - 90, wh / 2 + 6, 180, 6, fill=(255, 255, 255, 90), r=3)
+            dp.rect(ww / 2 - 90, wh / 2 + 6, 180 * prog, 6, fill=(255, 255, 255, 230), r=3)
     canvas.paste(layer, (int(wx * S), int(wy * S)))
     pen.rect(wx - 1, wy - 25, ww + 2, 25, fill=(255, 255, 255, 240), r=8)
     pen.rect(wx - 1, wy - 12, ww + 2, 12, fill=(255, 255, 255, 240))
@@ -296,18 +298,58 @@ def frame2(canvas, t):
         cursor(Pen(canvas), *path(t, CUR2))
 
 
-# ================= LEVEL 3: QUANTUM STRIKE =================
-K3P, K3F = -2.0, 2.5
-MISSILES = [(110, 2.0), (240, 3.0), (380, 4.0), (470, 5.4), (330, 5.6), (560, 6.6)]
-F3_ON_START, F3_ON_END, F3_COOL = 1.2, 4.2, 6.0
+# ================= LEVEL 3: QUANTUM STRIKE (sensor -> forecast -> memory run) =================
+K3F = 5.0
+T0 = 0.78                 # Echo trips the sensor (right edge reaches x=150)
+S0 = T0 + 7.0             # missiles start, left gate opens, FUTURE goes dark
+EXIT_CLOSE = T0 + 13.0    # exit gate closes
+REAL = {'t': 0.0}         # real time, for causality + time-locked gates
+SKIMMERS = [('low', S0 + 0.5), ('high', S0 + 3.4)]
+STRIKES = [(420, S0 + 1.5), (470, S0 + 2.0), (510, S0 + 2.5), (440, S0 + 3.0)]
+GREEN = (34, 197, 94)
+
+
+def skimmer_x(tl, launch):
+    return 585 - 320 * (tl - launch)
+
+
+def gate(pen, x, closed):
+    h = 80 if closed else 14
+    pen.rect(x, 220, 16, h, fill=(71, 85, 105), r=2)
+    if closed:
+        for yy in range(228, 300, 12):
+            pen.line([(x + 2, yy), (x + 14, yy + 6)], (148, 163, 184), 2)
+    pen.rect(x + 3, 206, 10, 8, fill=(250, 204, 21), r=1)              # padlock = time-locked
+    pen.d.arc([pen.p(x + 4.5, 200), pen.p(x + 11.5, 210)], 180, 360, fill=(250, 204, 21), width=int(2 * S))
 
 
 def world3(pen, pal, tl):
+    rt = REAL['t']
+    tripped = rt >= T0
     ground(pen, pal, 0, 720)
     portal(pen, pal)
-    for x, T in MISSILES:
-        if T - 0.2 <= tl < T:
-            p = (T - tl) / 0.2
+    # sensor (state follows real time: it's the cause)
+    col = DANGER if tripped else GREEN
+    pen.rect(142, 52, 16, 10, fill=(71, 85, 105), r=2)
+    for y in range(64, 300, 12):
+        pen.line([(150, y), (150, min(300, y + 6))], col + (220,), 2)
+    if tripped and rt < T0 + 1.6:
+        pen.text(150, 40, 'DETECTED', font(10, bold=True), DANGER, 'mm')
+    # time-locked gates: windows don't shift them
+    gate(pen, 190, not (rt >= S0))
+    gate(pen, 590, not (T0 <= rt < EXIT_CLOSE))
+    if not tripped:
+        return                      # causality: no sequence until the sensor is tripped
+    for kind, launch in SKIMMERS:
+        if launch <= tl < launch + 1.2:
+            x = skimmer_x(tl, launch)
+            y = 282 if kind == 'low' else 222
+            pen.line([(x + 26, y + 6), (x + 70, y + 6)], DANGER + (80,), 3)
+            pen.rect(x, y, 26, 12, fill=DANGER, r=6)
+            pen.ellipse(x + 4, y + 6, 2.5, 2.5, fill=(255, 255, 255))
+    for x, T in STRIKES:
+        if T - 0.25 <= tl < T:
+            p = (T - tl) / 0.25
             y = 300 - 260 * p
             pen.line([(x, y - 40), (x, y)], DANGER + (90,), 3)
             pen.rect(x - 4, y - 18, 8, 18, fill=DANGER, r=4)
@@ -322,45 +364,50 @@ def world3(pen, pal, tl):
 
 
 def echo3(t):
-    if t < 0.8:
-        x = 60
-    elif t < 4.3:
-        x = min(170, 60 + 145 * (t - 0.8))
-    elif t < 5.95:
-        x = min(260, 170 + 145 * (t - 4.3))
+    y = 260
+    if t < 0.3:
+        x = 55
+    elif t < S0:
+        x = min(160, 55 + 145 * (t - 0.3))
+    elif t < S0 + 3.5:
+        x = min(350, 160 + 145 * (t - S0))
+        if S0 + 1.0 <= t < S0 + 1.56:
+            y = 260 - 4 * 53 * ((t - S0 - 1.0) / 0.56) * (1 - (t - S0 - 1.0) / 0.56)
     else:
-        x = min(655, 260 + 145 * (t - 5.95))
-    a = 255 if t < 8.75 else int(255 * max(0, 1 - (t - 8.75) / 0.3))
-    return x, 260, a
+        x = min(655, 350 + 145 * (t - S0 - 3.5))
+    a = 255 if t < S0 + 5.7 else int(255 * max(0, 1 - (t - S0 - 5.7) / 0.3))
+    return x, y, a
 
 
-FUT3 = [(0, 600, 330), (0.3, 600, 330), (1.2, 340, 240)]
-CUR3 = [(0, 700, 530), (0.3, 770, 318), (1.2, 510, 228), (2.0, 790, 525)]
-CAP3 = [(0, 'Missiles are visible only 0.2s before impact.'),
-        (1.2, 'FUTURE (+2.5s) shows each strike 2.5s early: a 3s forecast.'),
-        (2.9, 'Keep Echo out of the forecast: strikes there are real 2.5s early.'),
-        (4.2, 'Forecast recharging. Wait between the strikes you saw.'),
-        (5.95, 'Clear. Go!')]
+FUT3 = [(0, 560, 300), (1.2, 560, 300), (2.5, 330, 160)]
+CUR3 = [(0, 700, 530), (1.2, 760, 288), (2.5, 530, 148), (3.3, 800, 525)]
+CAP3 = [(0, 'A sensor guards the start. Tripping it arms a random missile sequence.'),
+        (T0, 'Detected! Drag FUTURE (+5s) over the field to preview what’s coming.'),
+        (2.6, 'Memorise it: low missile, barrage, high missile. Random every retry.'),
+        (S0, 'Signal lost. The gate opens: cross from memory.'),
+        (S0 + 1.45, 'Jumped the low one. Wait out the barrage…'),
+        (S0 + 3.5, '…stay grounded under the high one, and go!')]
 
 
 def frame3(canvas, t):
+    REAL['t'] = t
     title(canvas, 'LEVEL 03 · QUANTUM STRIKE')
     window(canvas, 'present', (PX, PY, PW, PH), world3, t, '0.0s')
-    window(canvas, 'past', (750, 30, 190, 100), world3, t + K3P, '−2.0s')
     fx, fy = path(t, FUT3)
-    if t < F3_ON_START:
-        extra, dark, lt = '+2.5s · 3.0s', None, t + K3F
-    elif t < F3_ON_END:
-        extra, dark, lt = f'+2.5s · {F3_ON_END - t:.1f}s', None, t + K3F
+    if t < T0:
+        extra, dark, lt = '+5.0s', None, t + K3F
+    elif t < S0:
+        extra, dark, lt = f'+5.0s · {S0 - t:.1f}s', None, t + K3F
     else:
-        extra, dark, lt = 'recharging', clamp((t - F3_ON_END) / F3_COOL, 0, 1), t   # dark = no effect
-    window(canvas, 'future', (fx, fy, 340, 200), world3, lt, extra, dark)
+        extra, dark, lt = 'signal lost', ('SIGNAL LOST', None), t      # dark = no effect
+    if t < S0 + 0.7:                                                    # then the window disappears
+        window(canvas, 'future', (fx, fy, 400, 300), world3, lt, extra, dark)
     x, y, a = echo3(t)
     if a > 0:
         draw_echo(Pen(canvas, PX, PY), x, y, a)
     caption(canvas, captions_at(t, CAP3))
-    synced(canvas, 'LEVEL 03 SYNCED', (t - 8.9) / 0.3)
-    if t < 2.1:
+    synced(canvas, 'LEVEL 03 SYNCED', (t - (S0 + 5.75)) / 0.3)
+    if t < 3.4:
         cursor(Pen(canvas), *path(t, CUR3))
 
 
@@ -423,6 +470,6 @@ if __name__ == '__main__':
     if '2' in which:
         render('level2_concept', 10.0, frame2)
     if '3' in which:
-        render('level3_concept', 10.0, frame3)
+        render('level3_concept', 15.0, frame3)
     if '4' in which:
         render('level4_concept', 11.0, frame4)
