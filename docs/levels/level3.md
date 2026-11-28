@@ -22,6 +22,13 @@
   hit, and crossing takes ~1.4s.
 - No-forecast version (easier): FUTURE available for **infinite**, no cooldown.
 
+**Concept demo:** [media/level3_concept.mp4](media/level3_concept.mp4) (GIF: [media/level3_concept.gif](media/level3_concept.gif))
+
+**Important (found while making the demo):** a window makes its area *real* at the shifted time, so
+strikes inside the FUTURE window are **lethal 2.5s early**. Place FUTURE over the floor *ahead* of Echo
+and keep Echo out of it while it's active. When FUTURE is dark (cooldown) it has no effect, so Echo can
+walk through that area again.
+
 ## Concept (P3)
 
 "Quantum missiles" you can only see coming through the FUTURE window. FUTURE is used to predict

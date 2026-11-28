@@ -46,7 +46,10 @@ Summary:
 | 01 | −2.0s, 340×340 | +4.0s, 340×380 | none |
 | 02 | −3.0s, 260×260 | +2.0s (optional) | none |
 | 03 | −2.0s, 340×340 | +2.5s, 340×380 | FUTURE 3s on / 6s cooldown |
-| 04 | −2.0s, 280×280 | +3.0s, 280×280 | none |
+| 04 | −2.5s, 200×300 | +2.5s, 200×300 | none |
+
+Concept demo videos for Levels 2–4 are in [media/](media/). They're scripted mockups, not engine footage.
+Regenerate them with `media/make_concept_demos.py`, which needs Pillow, imageio, imageio-ffmpeg and numpy.
 
 **Code support needed (team decision):** today these are global. Offsets come from
 `TIMELINE_OFFSET_SEC` in `src/shared/types.ts` (currently PAST −2, FUTURE +4) and window sizes from
@@ -91,7 +94,8 @@ global defaults. That's a shared-contract change, so it needs P1/P2/P4 sign-off.
 - Should overlapping PAST and FUTURE mean something (cancel back to PRESENT, or freeze objects) instead of
   top window wins?
 - Per-level window settings (see above): agree the `LevelConfig.windows` shape with the team.
-  Unequal offsets per level (e.g. Level 4's −2 / +3) are what make mismatch puzzles have one answer.
+  For a mismatch puzzle to have one answer, PAST's shift must be at least as long as the gap you need
+  (see Level 4).
 
 ## Ideas backlog (not assigned to a level yet)
 

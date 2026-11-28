@@ -20,6 +20,8 @@
 - PAST window is small (260px) on purpose: it can't cover the whole route, so it **must** be dragged
   along with the ride.
 
+**Concept demo:** [media/level2_concept.mp4](media/level2_concept.mp4) (GIF: [media/level2_concept.gif](media/level2_concept.gif))
+
 ## Concept (P3)
 
 A platform starts moving right **the instant the level starts**, so Echo can never reach it in PRESENT.
@@ -52,7 +54,7 @@ gets around the "can I steer and drag at once?" problem. The skill is a smooth, 
 | **Moving platforms shifted by windows** | Physics only uses PRESENT positions for movers right now |
 | **Echo carried by a mover** | Echo slides off a moving platform today |
 | **One-way "departing" mover** (start, end, speed, departure time) | Current movers loop back and forth forever |
-| **Departure tied to (re)spawn, not the level clock** | The world clock keeps running after death. A ride that leaves at t=0 would be gone forever after Echo's first death. Make it leave "N seconds after Echo (re)spawns", or reset the clock on respawn |
+| ~~Departure tied to (re)spawn~~ ✅ solved by PR #19 | The world clock now resets to 0 when Echo respawns, so a ride that leaves at t=0.5 leaves again after every death |
 
 If those are too much: a fallback that works with the current looping movers is a slow loop
 (`period ≈ 12s`) whose dock moment is too short to reach in PRESENT. That still needs windows to shift
