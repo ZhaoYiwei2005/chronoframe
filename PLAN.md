@@ -2,7 +2,7 @@
 
 > [!IMPORTANT]
 > **Theme:** *Out of Sync* (Embracing the desync)  
-> **Concept:** A multi-window browser puzzle-platformer where **Echo** is trapped in `PRESENT.exe (0.0s)`, and you physically drag **`PAST.exe (-2.0s)`** and **`FUTURE.exe (+2.0s)`** across your desktop to overlap timelines and stitch reality together.  
+> **Concept:** A multi-window browser puzzle-platformer where **Echo** is trapped in `PRESENT.exe (0.0s)`, and you physically drag **`PAST.exe (-2.0s)`** and **`FUTURE.exe (+4.0s)`** across your desktop to overlap timelines and stitch reality together.  
 > **Milestone 1 Goal:** Complete, playable **Level 1 ("Broken Bridge")** with an opening **Background Story Video**, **one-click Launch All 3 Windows**, and **in-game interactive tutorial prompts**.  
 > **Final Step:** Deploy to **AWS Amplify** once all levels & polish are complete.
 
@@ -16,7 +16,7 @@
 | **60 FPS Game Loop** | **HTML5 `<canvas>` inside `useRef`** | Silky 60 FPS rendering & desktop-coordinate clipping with zero React re-render overhead. |
 | **Window Launching** | **One-click "Launch All 3 Windows"** | Single button calls `window.open` for `PRESENT`, `PAST`, and `FUTURE` at preset screen coordinates, with a clean fallback notice if Chrome asks to allow pop-ups on first visit. |
 | **Multi-Window Sync** | **`BroadcastChannel` + `window.screenX/Y`** | `0ms` local tab sync at 60 FPS; works identically on `localhost` and HTTPS. |
-| **Time Simulation** | **Pure Event-Sourced Timeline (`t ± 2.0s`)** | Every object is a pure function `evaluate(localT, eventLog)`, so adding new levels or mechanics automatically works across Past, Present, and Future. |
+| **Time Simulation** | **Pure Event-Sourced Timeline (`t - 2.0s` / `t + 4.0s`)** | Every object is a pure function `evaluate(localT, eventLog)`, so adding new levels or mechanics automatically works across Past, Present, and Future. |
 | **Backend** | **None for core gameplay** | Zero latency, zero server failures during live demo. *(Optional stretch goal: Supabase speedrun leaderboard.)* |
 | **Deployment (Last Step)** | **AWS Amplify** | 5-minute GitHub auto-deploy for static Vite builds. |
 
@@ -24,13 +24,13 @@
 
 ## 2. System Architecture
 
-`PRESENT.exe` is the **authoritative game loop** (physics, `eventLog`, tutorial state, level progression). `PAST.exe` and `FUTURE.exe` broadcast their window bounds (`screenX/Y`, `innerWidth/Height`), focus timestamps (for Z-order), and forwarded keyboard inputs over `BroadcastChannel`, and render the world evaluated at `t - 2.0s` and `t + 2.0s`.
+`PRESENT.exe` is the **authoritative game loop** (physics, `eventLog`, tutorial state, level progression). `PAST.exe` and `FUTURE.exe` broadcast their window bounds (`screenX/Y`, `innerWidth/Height`), focus timestamps (for Z-order), and forwarded keyboard inputs over `BroadcastChannel`, and render the world evaluated at `t - 2.0s` and `t + 4.0s`.
 
 ```mermaid
 flowchart LR
     Hub["Launch Hub (/)<br/>Story Video + Launch All 3"] -->|"window.open x3"| P["PRESENT.exe (0.0s)<br/>Physics + EventLog Authority"]
     Hub -->|"window.open x3"| Past["PAST.exe (-2.0s)<br/>Viewport Renderer"]
-    Hub -->|"window.open x3"| Fut["FUTURE.exe (+2.0s)<br/>Viewport Renderer"]
+    Hub -->|"window.open x3"| Fut["FUTURE.exe (+4.0s)<br/>Viewport Renderer"]
 
     Past <-->|"BroadcastChannel('chronoframe')<br/>bounds, focus, keys, snapshot"| P
     Fut <-->|"BroadcastChannel('chronoframe')<br/>bounds, focus, keys, snapshot"| P
@@ -246,7 +246,7 @@ which remain simulation seconds controlled by PRESENT.
 * **Milestone 1 tasks:**
   1. Build `timeline.ts` — pure deterministic evaluator `evaluateWorld(level, localT, eventLog)`:
      * **Brittle Bridge:** Solid if `localT < touchedAt + crumbleDelay`; crumbles immediately after (automatically gives `PAST` a 2-second grace window!).
-     * **Charge Lever & Gate:** Gate opens smoothly from `pulledAt` to `pulledAt + chargeDuration` (automatically already open in `FUTURE` 2 seconds early!).
+     * **Charge Lever & Gate:** Gate opens smoothly from `pulledAt` to `pulledAt + chargeDuration` (automatically already open in `FUTURE` 4 seconds early!).
      * **Turret Laser:** Cycles periodically; returns `warning` state 2.0s before `firing` state.
   2. Build `physics.ts` (runs inside `PRESENT.exe` at fixed 60 Hz timestep):
      * Standard AABB platformer movement + coyote time (100ms) for snappy jumping.
@@ -254,8 +254,8 @@ which remain simulation seconds controlled by PRESENT.
      * Record `BRIDGE_TOUCHED` / `LEVER_PULLED` into `eventLog`, handle spike/laser death (instant respawn + reset `eventLog`), and detect `SYNC CORE` win.
   3. Build `renderer.ts`:
      * Translates canvas by `worldAnchor - myWindow.viewportOrigin` so **all 3 windows share exact desktop pixel alignment** (making opaque Chrome windows look like magic see-through time lenses!).
-     * Distinct color palettes: **Amber (`PAST -2.0s`)**, **Cyan/White (`PRESENT 0.0s`)**, **Neon Violet (`FUTURE +2.0s`)**.
-     * Visual clarity cues: live **`CRUMBLE IN 1.8s`** bar above Past bridges, **`CHARGING 45%`** / **`OPEN (+2.0s)`** gate badge, dashed laser warning telegraph, and Echo rendered in whichever window covers Echo's coordinates.
+     * Distinct color palettes: **Amber (`PAST -2.0s`)**, **Cyan/White (`PRESENT 0.0s`)**, **Neon Violet (`FUTURE +4.0s`)**.
+     * Visual clarity cues: live **`CRUMBLE IN 1.8s`** bar above Past bridges, **`CHARGING 45%`** / **`OPEN (+4.0s)`** gate badge, dashed laser warning telegraph, and Echo rendered in whichever window covers Echo's coordinates.
 
 ### Person 3 — Level Designer & Interactive Tutorial Lead (`src/levels/`)
 * **Branch:** `feat/levels`
@@ -276,7 +276,7 @@ which remain simulation seconds controlled by PRESENT.
      * Sleek dark cyber title screen + **"LAUNCH ALL 3 WINDOWS"** primary CTA button.
      * If `launchAllWindows()` detects blocked popups, displays a clear 1-step Chrome instruction (*"Click the blocked-popup icon in your address bar → Always allow → Launch Again"*) plus fallback individual window buttons.
   4. Build `GameViewport.tsx`, `TutorialOverlay.tsx`, and `LevelCompleteModal.tsx`:
-     * Displays giant glowing **`PAST.exe -2.0s` / `PRESENT.exe 0.0s` / `FUTURE.exe +2.0s`** header strip inside each window + a `"Re-open Missing Window"` button in `PRESENT` if a player accidentally closes one.
+     * Displays giant glowing **`PAST.exe -2.0s` / `PRESENT.exe 0.0s` / `FUTURE.exe +4.0s`** header strip inside each window + a `"Re-open Missing Window"` button in `PRESENT` if a player accidentally closes one.
 * **Final Step:** Set up **AWS Amplify** deployment once Milestones 1–3 are done.
 
 ---
@@ -288,7 +288,7 @@ Keep it crisp (**25 seconds, `1280×720`, `< 5 MB`**) so judges stay hooked:
 | Time | Visual | On-Screen Text / Voiceover |
 | :--- | :--- | :--- |
 | **0:00 – 0:06** | Dark cyber grid booting up; glowing clock ticking `2099 // CHRONOS KERNEL: OK`. | *"Year 2099. Reality runs inside a single synchronized browser engine."* |
-| **0:06 – 0:13** | Glitch shatter! Viewport splits into 3 drifting colored frames (`PAST -2.0s`, `PRESENT 0.0s`, `FUTURE +2.0s`). Echo is stranded inside `PRESENT`. | *"A Clock-Skew Bug fractured time into three out-of-sync windows. Echo is trapped in the Present."* |
+| **0:06 – 0:13** | Glitch shatter! Viewport splits into 3 drifting colored frames (`PAST -2.0s`, `PRESENT 0.0s`, `FUTURE +4.0s`). Echo is stranded inside `PRESENT`. | *"A Clock-Skew Bug fractured time into three out-of-sync windows. Echo is trapped in the Present."* |
 | **0:13 – 0:21** | Short animated gameplay preview: cursor drags amber `PAST.exe` over a spike pit and Echo sprints across before it crumbles. | *"Echo can’t fix time from inside. Only YOU can drag the windows across your desktop to overlap timelines."* |
 | **0:21 – 0:25** | Glowing logo lockup + synth swell. | **`CHRONOFRAME`** — *"Embrace the desync."* |
 
@@ -304,7 +304,7 @@ Level 1 teaches every mechanic reactively via `TutorialOverlay.tsx` at the botto
 | **2** | `BRIDGE_CRUMBLED` | `"The bridge broke! Drag the amber PAST.exe (-2.0s) window over the spike pit."` | Dragging browser windows + timeline overlap. |
 | **3** | `PAST_OVER_PIT` | `"Sprint across now! The crumble catches up to the Past in 2.0 seconds!"` | Real `-2.0s` time pressure & countdown. |
 | **4** | `CROSSED_PIT` | `"Great! Now walk onto the red lever to charge the locked gate (takes 2.0s)."` | Cause-and-effect trigger. |
-| **5** | `LEVER_PULLED` | `"Don't wait! Drag violet FUTURE.exe (+2.0s) over the gate—it's already open there! Watch the dashed laser warning."` | Harvesting `+2.0s` future state + dodging telegraphs. |
+| **5** | `LEVER_PULLED` | `"Don't wait! Drag violet FUTURE.exe (+4.0s) over the gate—it's already open there! Watch the dashed laser warning."` | Harvesting `+4.0s` future state + dodging telegraphs. |
 | **6** | `LEVEL_COMPLETE` | `"LEVEL 01 SYNCED! Ready for Level 02 →"` | Completion & progression loop. |
 
 ---
