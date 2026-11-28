@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CHRONOFRAME P1 Sync Harness</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #07131c; color: #d9f5ff; font: 12px/1.45 system-ui, sans-serif; }
+    canvas { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+    main { position: relative; z-index: 1; margin: 8px; max-width: 680px; padding: 10px; background: #07131ce8; border: 1px solid #537483; border-radius: 6px; }
+    main.compact > :not(h1):not(#toggle-overlay) { display: none; }
+    h1 { margin: 0 0 5px; font-size: 15px; }
+    p { margin: 5px 0; }
+    nav { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 0; }
+    button, input { font: inherit; color: inherit; background: #143444; border: 1px solid #709bab; border-radius: 4px; padding: 5px 8px; }
+    button { cursor: pointer; }
+    button:focus-visible, input:focus-visible { outline: 2px solid #ffee80; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; font: 11px/1.4 monospace; }
+    #notice { color: #ffe29a; }
+    #details { max-height: 175px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" aria-label="Shared desktop coordinate grid and marker"></canvas>
+  <main>
+    <h1 id="title">CHRONOFRAME P1 Sync Harness</h1>
+    <button id="toggle-overlay">Hide diagnostics for alignment</button>
+    <p>P1 test harness — synthetic snapshot, not playable Level 1. Close other CHRONOFRAME windows before testing.</p>
+    <nav aria-label="Window controls">
+      <button id="launch-all">Launch all three</button>
+      <button data-launch="present">Open PRESENT</button>
+      <button data-launch="past">Open PAST</button>
+      <button data-launch="future">Open FUTURE</button>
+      <button id="reset">Send reset</button>
+      <button id="close">Close this window</button>
+    </nav>
+    <p id="notice" role="status">Ready. Use the individual buttons if pop-ups are blocked.</p>
+    <label>Editable input test: <input id="editable" placeholder="Typing here must not move the marker" /></label>
+    <p>A/D or arrows move; W/Up/Space jumps; R resets. Drag windows to align the grid and crosshair.</p>
+    <pre id="summary"></pre>
+    <details id="details"><summary>Detailed sync state</summary><pre id="debug"></pre></details>
+  </main>
+  <script type="module" src="./sync-harness.ts"></script>
+</body>
+</html>
