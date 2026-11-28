@@ -48,13 +48,19 @@ const WINDOW_SIZES: Record<TimelineMode, { width: number; height: number }> = {
   future: { width: 340, height: 380 },
 };
 const LAUNCH_ORDER: readonly TimelineMode[] = ['present', 'past', 'future'];
-const windowRefs: Partial<Record<TimelineMode, Window>> = {};
+const windowRefs = new WeakMap<Window, Partial<Record<TimelineMode, Window>>>();
+const PENDING_LAUNCH = '__chronoframePendingLaunch';
+type LaunchWindow = Window & { [PENDING_LAUNCH]?: boolean };
+
+function focusWindow(target: Window): void {
+  try { target.focus(); } catch { /* Focus may be denied without making the window unavailable. */ }
+}
 
 export function buildWindowUrl(mode: TimelineMode, levelId?: string): string {
   const url = new URL(window.location.origin);
   url.pathname = window.location.pathname;
   url.searchParams.set('mode', mode);
-  if (levelId !== undefined) url.searchParams.set('levelId', levelId);
+  if (levelId) url.searchParams.set('levelId', levelId);
   return url.href;
 }
 
@@ -78,22 +84,38 @@ function computeWindowLayout(mode: TimelineMode) {
 
 /** Call synchronously from a user click, including each individual retry. */
 export function launchWindow(mode: TimelineMode, levelId?: string, options?: LaunchOptions): boolean {
+  let localRefs = windowRefs.get(window);
+  if (!localRefs) { localRefs = {}; windowRefs.set(window, localRefs); }
   if (!options?.forceReload) {
-    const existing = windowRefs[mode];
+    const existing = localRefs[mode];
     if (existing && !existing.closed) {
-      // A browser may decline focus; the existing game must still not be navigated.
-      try { existing.focus(); } catch { /* Already open. */ }
+      focusWindow(existing);
       return true;
     }
-    if (options?.activeModes && new Set(options.activeModes).has(mode)) return true;
+    // A directly observed closure takes precedence over a delayed heartbeat registry.
+    if (!existing && options?.activeModes && new Set(options.activeModes).has(mode)) return true;
   }
 
   const { width, height, left, top } = computeWindowLayout(mode);
   try {
-    const opened = window.open(buildWindowUrl(mode, levelId), WINDOW_NAMES[mode],
-      `popup=yes,width=${width},height=${height},left=${left},top=${top}`);
+    // An empty URL reacquires an existing named window without navigating it.
+    const opened = window.open('', WINDOW_NAMES[mode],
+      `popup=yes,width=${width},height=${height},left=${left},top=${top}`) as LaunchWindow | null;
     if (!opened) return false;
-    windowRefs[mode] = opened;
+    let initialize = false;
+    try {
+      initialize = opened.location.href === 'about:blank' && !opened[PENDING_LAUNCH];
+    } catch { /* An unreadable existing window must not be overwritten by ordinary recovery. */ }
+    if (options?.forceReload || initialize) {
+      // This lives on the target, so another launcher cannot replace a pending initial load.
+      try { opened[PENDING_LAUNCH] = true; } catch { /* Explicit reload may target another origin. */ }
+      try { opened.location.replace(buildWindowUrl(mode, levelId)); }
+      catch (error) {
+        try { delete opened[PENDING_LAUNCH]; } catch { /* Cross-origin targets may reject access. */ }
+        throw error;
+      }
+    } else { focusWindow(opened); }
+    localRefs[mode] = opened;
     return true;
   } catch {
     return false;

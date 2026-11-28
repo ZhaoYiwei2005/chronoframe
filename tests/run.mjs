@@ -21,13 +21,13 @@ if (selected.length === 0) throw new Error('No .test.ts files found.');
 const temporaryDirectory = await mkdtemp(path.join(tmpdir(), 'chronoframe-tests-'));
 try {
   const bundledFiles = await Promise.all([...new Set(selected)].map(async (name) => {
-    const outfile = path.join(temporaryDirectory, name.replace(/\.ts$/, '.cjs'));
+    const outfile = path.join(temporaryDirectory, name.replace(/\.ts$/, '.mjs'));
     await build({
       entryPoints: [path.join(testsDirectory, name)],
       outfile,
       bundle: true,
       platform: 'node',
-      format: 'cjs',
+      format: 'esm',
       target: 'node22',
       sourcemap: 'inline',
       logLevel: 'warning',

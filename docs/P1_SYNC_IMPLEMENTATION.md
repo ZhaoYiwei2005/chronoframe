@@ -96,6 +96,10 @@ export interface StartSyncOptions {
   heartbeatIntervalMs?: number; // Default: 500.
   /** Optional transport injection for tests with a mock channel. */
   createTransport?: () => SyncTransport;
+  /** Inject alongside createTransport; types are exported from src/sync/index.ts. */
+  createHeartbeat?: (options: HeartbeatOptions) => HeartbeatHandle;
+  /** Asynchronous worker failure stops the runtime and reports here. */
+  onError?: (error: Error) => void;
 }
 
 export interface SyncDebugState {
@@ -152,11 +156,11 @@ Modify `src/sync/windowManager.ts`.
   - `launchAllWindows` must call `window.open` **synchronously** in **`['present', 'past', 'future']`** order inside the click handler. Do not `await` beforehand. If Chrome blocks multiple popups from one click, the authoritative PRESENT window gets the first attempt.
   - Collect each result and return `{ opened, blocked }` to P4.
 - **Prevent unintended reloads and reuse windows across contexts:**
-  - Keep module-local `windowRefs: Partial<Record<TimelineMode, Window>>`.
+  - Keep per-launcher window references in a module-local `WeakMap<Window, Partial<Record<TimelineMode, Window>>>`.
   - Apply these rules in `launchWindow(mode, levelId, options)`:
     1. If `!options?.forceReload` and `windowRefs[mode]` exists and is not closed, call its `focus()` method and return `true` **without navigating**.
-    2. Otherwise, if `!options?.forceReload` and `options?.activeModes` contains `mode`, skip `window.open` and return `true`. This prevents a refreshed Hub or a different launching context from resetting an active window when it lacks a local handle.
-    3. Otherwise, synchronously call `window.open(url, WINDOW_NAMES[mode], features)`. Return `false` if it returns `null`; otherwise retain the reference and return `true`.
+    2. If no local reference exists and `!options?.forceReload` and `options?.activeModes` contains `mode`, skip `window.open` and return `true`. A reference confirmed closed overrides a stale online registry.
+    3. Otherwise, synchronously call `window.open('', WINDOW_NAMES[mode], features)` to reacquire a named window without navigating it. Return `false` if it returns `null`. Only initialize an accessible `about:blank` target without a pending-launch marker, using `location.replace(url)`. Mark the target before navigation so another launcher cannot overwrite a pending initial load. Preserve loaded or unreadable targets; retain the reference. Explicit `forceReload` permits navigation.
 - **Individual launch fallback:** Opening each mode separately is required for the MVP because browsers restrict multiple popups from a single click. [1]
 
 **Acceptance:** Test initial launch, partial blocking (PRESENT succeeds and the others are blocked), complete blocking, repeated clicks, online `activeModes`, and reopening a closed window. `opened` / `blocked` must match actual outcomes, and retries must preserve existing game state.
@@ -215,28 +219,31 @@ Add `src/sync/input.ts` and integrate it through `runtime.ts`.
 Keep `src/sync/channel.ts` as the transport wrapper. Add `src/sync/runtime.ts` implementing `startSync(mode, options)`.
 
 - **Initialization order:**
-  - Create the channel, defaulting to `new SyncChannel()` and supporting `options.createTransport` for tests; subscribe first; initialize `focusedAt = document.hasFocus() ? getSyncTimestamp() : 0`; sample and store local bounds; immediately broadcast `WINDOW_BOUNDS`.
+  - Create the main channel, defaulting to `new SyncChannel()`; subscribe first; initialize `focusedAt = document.hasFocus() ? getSyncTimestamp() : 0`; sample and store local bounds; create the heartbeat Worker and enqueue the initial `WINDOW_BOUNDS`. Tests inject both `createTransport` and `createHeartbeat`.
   - `BroadcastChannel` does not deliver a message back to the sending instance. [2] Update local bounds and input directly. PRESENT's own `sendLoadLevel` / `sendResetLevel` must update local state or invoke local callbacks without waiting for loopback.
+  - Worker bounds and input are received by the same window's separate main channel; ignore those self messages by mode/source. The Worker owns all bounds/input/closure sends to preserve ordering. Snapshot and control messages retain the main channel.
 - **60 Hz throttling without losing the final sample:**
   - Visible windows sample `getMyWindowBounds(mode, focusedAt)` with `requestAnimationFrame`.
   - `hasBoundsChanged(a, b)` compares `viewportX`, `viewportY`, `width`, `height`, and `focusedAt`, **excluding `aliveAt`**.
-  - Always compare the current sample with **`lastSentBounds`, the last bounds actually broadcast**, not the previous sampled frame. When changed and `now - lastSentAt >= 16`, send and update `lastSentBounds` / `lastSentAt`. This preserves the final drag position on high-refresh displays, such as 120 Hz.
+  - Always compare the current sample with **`lastSentBounds`, the last bounds submitted to the worker for broadcast**, not the previous sampled frame. When changed and `now - lastSentAt >= 16`, enqueue the update and update `lastSentBounds` / `lastSentAt`. This preserves the final drag position on high-refresh displays, such as 120 Hz.
   - Force an immediate current `WINDOW_BOUNDS` broadcast on `focus`, `resize`, and `visibilitychange` when visibility returns.
 - **Heartbeats, liveness, and membership notifications:**
-  - Use an independent `setInterval`, defaulting to `500ms`, to refresh `aliveAt`, broadcast `WINDOW_BOUNDS`, and inspect each peer's local receipt timestamp, `lastSeenLocalAt`, recorded with `getSyncTimestamp()`. Remove peers silent for more than `staleTimeoutMs`, defaulting to `3000ms`, from the active table and `inputBySource`.
+  - Use the heartbeat Worker's own `setInterval`, defaulting to `500ms`, to refresh `aliveAt` and broadcast cached `WINDOW_BOUNDS` directly, independently of main-thread scheduling. Main samples fresh geometry and sends updates to the Worker; the Worker cannot read window geometry itself.
+  - At most one housekeeping tick may await a main-thread acknowledgement. Main housekeeping samples changed geometry, replays cached snapshots, and checks local receipt timestamps, `lastSeenLocalAt`. Remove peers silent for at least `staleTimeoutMs` (default `3000ms`) from the active table and `inputBySource`. Main housekeeping must not duplicate each worker heartbeat.
+  - After a local scheduling gap or `resume`, allow one bounded `staleTimeoutMs` grace period for queued peer messages. Repeated delayed callbacks must not extend that same grace indefinitely. Explicit closure bypasses grace. Worker creation/async failures are surfaced with cleanup, without a main-thread timer fallback.
   - Treat expiry as temporary loss, not permanent closure: background rAF pauses and timers may be delayed. [3] Restore a peer immediately when a new message arrives.
   - Invoke `onWindowsChange(getWindows())` only when the set of online modes changes, not for every position update.
 - **Authoritative snapshots and late-window recovery:**
   - Ignore `publishSnapshot(snapshot)` outside PRESENT. PRESENT caches `lastSnapshot`, updates `lastSnapshotSentAt`, and broadcasts `WORLD_SNAPSHOT`.
   - When PRESENT receives `WINDOW_BOUNDS` from a newly online or recovered peer and `lastSnapshot !== null`, immediately replay `WORLD_SNAPSHOT`. No new handshake message is needed.
-  - During PRESENT's 500 ms heartbeat, replay a cached snapshot when more than `500ms` has elapsed since its last send, including static paused or completed screens.
+  - During PRESENT's heartbeat, replay a cached snapshot once approximately `heartbeatIntervalMs` has elapsed since its last send, including static paused or completed screens. Allow up to 16ms of timer jitter (capped at half the configured interval) to avoid skipping a heartbeat because of a small timing difference.
   - PAST / FUTURE invoke `onSnapshot` and update `lastSnapshotAt` when receiving `WORLD_SNAPSHOT`; they never forward it.
 - **Control messages:**
   - `sendLoadLevel(levelId)` / `sendResetLevel()` broadcast `LOAD_LEVEL` / `RESET_LEVEL`. When the sender is PRESENT, also invoke local `onLoadLevel` / `onResetLevel` directly.
   - Received remote `LOAD_LEVEL` / `RESET_LEVEL` messages invoke their corresponding callbacks.
 - **Page exit and StrictMode-safe cleanup:**
-  - On window `pagehide`, clear input and make a best-effort `EMPTY_INPUT` broadcast for non-PRESENT windows, then send `{ type: 'WINDOW_CLOSED', mode }` on a best-effort basis, then call `dispose()`.
-  - Make `dispose()` idempotent: cancel rAF, clear the heartbeat, remove all window/document listeners, dispose the keyboard tracker, attempt an `EMPTY_INPUT` broadcast if held keys remain, unsubscribe, and close the channel. **Never send `WINDOW_CLOSED` from `dispose()`.**
+  - On window `pagehide`, enqueue empty input for non-PRESENT windows, followed by worker `closeWindow(mode)`. The Worker stops its timer before sending `WINDOW_CLOSED` on the same channel. This is best effort; do not terminate the worker before its close command is processed.
+  - Make `dispose()` idempotent: cancel rAF, remove all window/document listeners, dispose the keyboard tracker, request worker `stopWindow(mode)`, unsubscribe, and close the main channel. A silent stop drains a final empty lens input and stops the timer, then the parent terminates the worker after acknowledgement. **Never send `WINDOW_CLOSED` from `dispose()`.** Immediate worker termination is reserved for failures.
   - After PRESENT exits, PAST / FUTURE use `onWindowsChange` / `getMissingModes()` to show a request to reopen PRESENT. The MVP has no leader election.
 
 **Acceptance:** Position updates arrive promptly and include the final drag position. Idle windows continue 500 ms heartbeats. Late or refreshed lenses receive snapshots within 1 second under normal scheduling. Closed or stale peers stop contributing coverage and input; recovered peers immediately rejoin. StrictMode remounts do not create duplicate loops or false `WINDOW_CLOSED` messages.
@@ -288,7 +295,8 @@ These are integration examples, not claims that the engine or GameViewport alrea
 `src/sync/viewportLoop.ts` supplies `startViewportLoop(options)` and `FIXED_STEP_SECONDS`, exported through `src/sync/index.ts`.
 
 - PRESENT must provide a `step` callback that updates engine-owned state. The adapter advances physics in fixed `1 / 60` second steps and calls `sync.getInput()` once per step.
-- After the visible frame's physics substeps, PRESENT publishes the current snapshot. PAST / FUTURE only render the latest received snapshot and wait until one exists.
+- PRESENT publishes its first available visible snapshot, including an initially paused scene, then publishes only after frames with physics substeps. Idle replays belong to the sync heartbeat. PAST / FUTURE only render the latest received snapshot and wait until one exists.
+- `getMyBounds()` samples current geometry for each render without sending an extra bounds message, so rendering does not depend on the sync loop's rAF order.
 - Render once per visible animation frame. Cap catch-up at five physics steps per frame, and discard excess elapsed time.
 - Reset timing on visibility changes; never simulate elapsed hidden time. Pausing stops physics while retaining rendering. The separate sync runtime continues heartbeats and cached-snapshot replay.
 - The adapter owns only its rAF and visibility listener. P4 cleans up with `loop.dispose()` followed by `sync.dispose()`.
@@ -308,7 +316,7 @@ Implementation commits follow the stage order:
 5. `test(sync): verify lifecycle and integration behavior`
 6. `feat(sync): define fixed-step viewport integration loop`
 
-Deliver all six stages in **one PR from `feat/xiawuuu-sync` to `main`**. Keep the existing English commit history. The `feat/xiawuuu-sync-stage-1` through `feat/xiawuuu-sync-stage-6` branches are historical snapshots, not separate delivery targets. If stage PRs already exist, supersede them with the consolidated PR using the process in [P1_SYNC_PR_HANDOFF.md](./P1_SYNC_PR_HANDOFF.md).
+Deliver all six stages in **one PR from `feat/xiawuuu-sync` to `main`**. Keep the existing English commit history. The `feat/xiawuuu-sync-stage-1` through `feat/xiawuuu-sync-stage-6` branches are historical snapshots, not separate delivery targets. Keep PR descriptions and submission workflows in the review system; this repository retains the integration contract and validation evidence.
 
 The branch includes the earlier timestamp fix `c52bf69` and implementation-plan commit `85cd705`. The timestamp fix contains existing shared-protocol comment changes describing the common clock; the six implementation stages do not change shared protocol fields or message types.
 
@@ -344,6 +352,10 @@ These references explain implementation constraints. Platform-specific behavior 
 
 Validation commands: `node tests/run.mjs`, which reuses esbuild and removes temporary output automatically, and `npm run build`. No `package.json` changes or new dependencies were introduced.
 
-Real-browser validation remains incomplete. Chrome was available, but the execution environment refused to start Vite with `listen EPERM 127.0.0.1:5173`. Therefore actual popup behavior and desktop drag alignment have not been claimed as passing. The harness, launch instructions, and checklist are in [P1_SYNC_VALIDATION.md](./P1_SYNC_VALIDATION.md). Full Level 1 validation requires P2 / P4 integration, and Windows validation requires a teammate's target device.
+The first 2026-11-28 review follow-up passed 105 automated tests and the production build. It fixed fresh render-time bounds, redundant 120Hz publications, duplicate explicit snapshot cloning, configurable heartbeat replay with jitter tolerance, and empty level IDs. Internal PR workflow artifacts were removed; the durable integration and validation guides remain.
 
-Stage snapshot branches were created during implementation. Local remote-tracking references now record their publication, but current remote PR state could not be verified because GitHub API access still fails in this execution environment. The delivery target is one consolidated PR; see [P1_SYNC_PR_HANDOFF.md](./P1_SYNC_PR_HANDOFF.md) for the English PR material and submission procedure.
+The subsequent worker/recovery follow-up passed 138 automated tests, the production app build, and `node tests/build-harness.mjs`. It adds direct Worker heartbeats, ordered bounds/input/closure and silent shutdown, bounded recovery grace, and safe named-window reacquisition after Hub refresh or expired registry entries. The standalone harness build verifies the emitted worker asset independently of the placeholder app. No shared wire-protocol fields or npm dependencies changed.
+
+Vite started successfully during the review follow-up, so the earlier `listen EPERM 127.0.0.1:5173` blocker is historical. The harness, launch instructions, and current browser acceptance evidence are in [P1_SYNC_VALIDATION.md](./P1_SYNC_VALIDATION.md). Full Level 1 validation requires P2 / P4 integration, and Windows validation requires a teammate's target device.
+
+Stage snapshot branches were created during implementation. The delivery target remains one consolidated PR. Current remote PR state has not been verified during this review follow-up.

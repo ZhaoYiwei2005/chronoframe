@@ -10,6 +10,7 @@ export { EMPTY_INPUT, codesToInputState, mergeInputStates, isInputStateEqual, cr
 export type { KeyboardTracker } from './input';
 export { startSync, hasBoundsChanged } from './runtime';
 export type { SyncTransport, StartSyncOptions, SyncHandle } from './runtime';
+export type { HeartbeatHandle, HeartbeatOptions } from './heartbeat';
 export { formatSyncDebugState } from './debug';
 export type { SyncDebugState } from './debug';
 export { startViewportLoop, FIXED_STEP_SECONDS } from './viewportLoop';
