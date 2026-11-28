@@ -25,6 +25,7 @@ export interface PhysicsTransientState {
   respawnTimer: number;
   hasSeenBridgeCrumble: boolean;
   hasCrossedPit: boolean;
+  justRespawned: boolean;
 }
 
 export function createPhysicsState(): PhysicsTransientState {
@@ -36,6 +37,7 @@ export function createPhysicsState(): PhysicsTransientState {
     respawnTimer: 0,
     hasSeenBridgeCrumble: false,
     hasCrossedPit: false,
+    justRespawned: false,
   };
 }
 
@@ -58,12 +60,16 @@ function getOrCreateTransientState(
     state = createPhysicsState();
     transientStatesByLevel.set(level.id, state);
   } else if (isFreshStart) {
-    // Preserve input edge-detection history across resets so holding R/Space doesn't retrigger.
-    const { prevJumpInput, prevRestartInput } = state;
-    state = createPhysicsState();
-    state.prevJumpInput = prevJumpInput;
-    state.prevRestartInput = prevRestartInput;
-    transientStatesByLevel.set(level.id, state);
+    if (state.justRespawned) {
+      state.justRespawned = false;
+    } else {
+      // Preserve input edge-detection history across resets so holding R/Space doesn't retrigger.
+      const { prevJumpInput, prevRestartInput } = state;
+      state = createPhysicsState();
+      state.prevJumpInput = prevJumpInput;
+      state.prevRestartInput = prevRestartInput;
+      transientStatesByLevel.set(level.id, state);
+    }
   }
   return state;
 }
@@ -298,6 +304,7 @@ function stepFixedTick(
     state.respawnTimer = 0;
     state.hasSeenBridgeCrumble = false;
     state.hasCrossedPit = false;
+    state.justRespawned = false;
     return createInitialSnapshot(level, snapshot.worldAnchor);
   }
 
@@ -319,9 +326,10 @@ function stepFixedTick(
       state.jumpBufferTimer = 0;
       state.respawnTimer = 0;
       state.hasCrossedPit = false;
+      state.justRespawned = true;
       const respawned: WorldSnapshot = {
         ...snapshot,
-        worldTime: nextWorldTime,
+        worldTime: 0,
         echo: {
           x: level.spawn.x,
           y: level.spawn.y,
