@@ -12,5 +12,7 @@ export { startSync, hasBoundsChanged } from './runtime';
 export type { SyncTransport, StartSyncOptions, SyncHandle } from './runtime';
 export { formatSyncDebugState } from './debug';
 export type { SyncDebugState } from './debug';
+export { startViewportLoop, FIXED_STEP_SECONDS } from './viewportLoop';
+export type { ViewportLoopOptions } from './viewportLoop';
 export type { TimelineMode } from '../shared/types';
 export type { InputState, WindowBounds, WorldSnapshot } from '../shared/protocol';
