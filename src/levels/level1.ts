@@ -65,6 +65,13 @@ export const level1: LevelConfig = {
       highlightWindow: 'future',
     },
     {
+      id: 'tut-5b',
+      trigger: 'FUTURE_OVER_GATE',
+      message:
+        'The gate is open in the FUTURE (+2.0s)! Run through it now, and wait out the laser if the dashed warning appears.',
+      highlightWindow: 'future',
+    },
+    {
       id: 'tut-6',
       trigger: 'LEVEL_COMPLETE',
       message: 'LEVEL 01 SYNCED! Ready for Level 02 →',
