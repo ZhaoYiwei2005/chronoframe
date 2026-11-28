@@ -12,19 +12,21 @@ import {
   Rect,
   TimelineMode,
 } from '../shared/types';
-import { EchoState, WindowBounds, WorldSnapshot } from '../shared/protocol';
+import { WindowBounds, WorldSnapshot } from '../shared/protocol';
 import { getOverlapRect } from '../sync/overlap';
-import { ECHO_HEIGHT, ECHO_WIDTH, PALETTES, TimelinePalette } from './constants';
+import { PALETTES, TimelinePalette } from './constants';
 import {
-  EvaluatedBridge,
   EvaluatedGate,
-  EvaluatedLaser,
   EvaluatedLever,
   EvaluatedMovingPlatform,
   EvaluatedQuantumHazard,
   EvaluatedWorld,
   evaluateWorld,
 } from './timeline';
+import {
+  drawTempleBackdrop, drawTempleBridges, drawTempleEcho, drawTempleLasers,
+  drawTemplePlatforms, drawTemplePortal, drawTempleSpikes, TEMPLE_MODE,
+} from './templeArt';
 
 function drawPillBadge(
   ctx: CanvasRenderingContext2D,
@@ -69,136 +71,6 @@ function drawPillBadge(
   ctx.restore();
 }
 
-function drawCyberGrid(
-  ctx: CanvasRenderingContext2D,
-  level: LevelConfig,
-  palette: TimelinePalette,
-  offsetX: number,
-  offsetY: number,
-  viewW: number,
-  viewH: number
-): void {
-  const minor = 32;
-  const major = 128;
-
-  const worldLeft = -offsetX;
-  const worldTop = -offsetY;
-  const worldRight = worldLeft + viewW;
-  const worldBottom = worldTop + viewH;
-
-  const startX = Math.floor(worldLeft / minor) * minor;
-  const startY = Math.floor(worldTop / minor) * minor;
-
-  ctx.save();
-  ctx.lineWidth = 1;
-
-  for (let x = startX; x <= worldRight; x += minor) {
-    ctx.strokeStyle = x % major === 0 ? palette.gridMajor : palette.gridMinor;
-    ctx.beginPath();
-    ctx.moveTo(x + 0.5, worldTop);
-    ctx.lineTo(x + 0.5, worldBottom);
-    ctx.stroke();
-  }
-
-  for (let y = startY; y <= worldBottom; y += minor) {
-    ctx.strokeStyle = y % major === 0 ? palette.gridMajor : palette.gridMinor;
-    ctx.beginPath();
-    ctx.moveTo(worldLeft, y + 0.5);
-    ctx.lineTo(worldRight, y + 0.5);
-    ctx.stroke();
-  }
-
-  // Subtle level arena frame
-  ctx.strokeStyle = palette.accentMuted;
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(0, 0, level.worldWidth, level.worldHeight);
-  ctx.restore();
-}
-
-function drawPlatforms(
-  ctx: CanvasRenderingContext2D,
-  platforms: Array<Rect & { id: string }>,
-  palette: TimelinePalette
-): void {
-  ctx.save();
-  for (const p of platforms) {
-    ctx.fillStyle = palette.platformFill;
-    ctx.fillRect(p.x, p.y, p.w, p.h);
-
-    // Subtle interior panel lines
-    ctx.strokeStyle = palette.platformInner;
-    ctx.lineWidth = 1;
-    for (let gx = p.x + 32; gx < p.x + p.w; gx += 32) {
-      ctx.beginPath();
-      ctx.moveTo(gx + 0.5, p.y + 4);
-      ctx.lineTo(gx + 0.5, p.y + p.h);
-      ctx.stroke();
-    }
-
-    ctx.strokeStyle = palette.accentMuted;
-    ctx.strokeRect(p.x + 0.5, p.y + 0.5, p.w - 1, p.h - 1);
-
-    // Neon top surface trim
-    ctx.shadowColor = palette.accent;
-    ctx.shadowBlur = 8;
-    ctx.fillStyle = palette.platformStroke;
-    ctx.fillRect(p.x, p.y, p.w, 3);
-    ctx.shadowBlur = 0;
-  }
-  ctx.restore();
-}
-
-function drawSpikes(
-  ctx: CanvasRenderingContext2D,
-  spikes: Array<Rect & { id: string }>,
-  palette: TimelinePalette
-): void {
-  ctx.save();
-  const toothW = 12;
-
-  for (const spike of spikes) {
-    const baseH = 5;
-    const tipY = spike.y;
-    const baseY = spike.y + spike.h - baseH;
-
-    ctx.fillStyle = '#1f2937';
-    ctx.fillRect(spike.x, baseY, spike.w, baseH);
-    ctx.fillStyle = palette.accentMuted;
-    ctx.fillRect(spike.x, baseY, spike.w, 1.5);
-
-    const count = Math.max(1, Math.floor(spike.w / toothW));
-    const actualToothW = spike.w / count;
-
-    for (let i = 0; i < count; i++) {
-      const tx = spike.x + i * actualToothW;
-      const midX = tx + actualToothW / 2;
-
-      // Left highlight facet
-      ctx.fillStyle = '#cbd5e1';
-      ctx.beginPath();
-      ctx.moveTo(tx, baseY);
-      ctx.lineTo(midX, tipY);
-      ctx.lineTo(midX, baseY);
-      ctx.closePath();
-      ctx.fill();
-
-      // Right shaded facet
-      ctx.fillStyle = '#64748b';
-      ctx.beginPath();
-      ctx.moveTo(midX, tipY);
-      ctx.lineTo(tx + actualToothW, baseY);
-      ctx.lineTo(midX, baseY);
-      ctx.closePath();
-      ctx.fill();
-
-      // Danger tip glint
-      ctx.fillStyle = '#f43f5e';
-      ctx.fillRect(midX - 1, tipY, 2, 3);
-    }
-  }
-  ctx.restore();
-}
-
 function drawMovingPlatforms(
   ctx: CanvasRenderingContext2D,
   movingPlatforms: EvaluatedMovingPlatform[],
@@ -219,24 +91,7 @@ function drawMovingPlatforms(
     ctx.setLineDash([]);
     ctx.restore();
 
-    // Platform shuttle deck
-    ctx.shadowColor = palette.accent;
-    ctx.shadowBlur = 10;
-    ctx.fillStyle = palette.bridgeFill;
-    ctx.beginPath();
-    ctx.roundRect(mp.x, mp.y, mp.w, mp.h, 4);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-
-    ctx.strokeStyle = palette.platformStroke;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(mp.x + 0.5, mp.y + 0.5, mp.w - 1, mp.h - 1, 4);
-    ctx.stroke();
-
-    // Neon top trim
-    ctx.fillStyle = palette.platformStroke;
-    ctx.fillRect(mp.x + 2, mp.y, mp.w - 4, 3);
+    drawTemplePlatforms(ctx, [mp], true);
 
     // Directional chevrons (>>> or <<<)
     const dir = mp.x2 >= mp.x1 ? 1 : -1;
@@ -264,89 +119,6 @@ function drawMovingPlatforms(
         `DEPARTS IN ${mp.timeUntilDepart.toFixed(1)}s`,
         palette.accent
       );
-    }
-  }
-  ctx.restore();
-}
-
-function drawBridges(
-  ctx: CanvasRenderingContext2D,
-  bridges: EvaluatedBridge[],
-  worldTime: number,
-  pastOffsetAbsSec: number,
-  palette: TimelinePalette
-): void {
-  ctx.save();
-  for (const b of bridges) {
-    if (b.solid) {
-      const urgent = b.crumbleRemaining !== null && b.crumbleRemaining < 0.6;
-      const jitterX = urgent ? Math.sin(worldTime * 55) * 1.5 : 0;
-      const jitterY = urgent ? Math.cos(worldTime * 42) * 1.0 : 0;
-      const bx = b.x + jitterX;
-      const by = b.y + jitterY;
-
-      // Under-bridge support brackets
-      ctx.fillStyle = palette.accentMuted;
-      ctx.beginPath();
-      ctx.moveTo(bx, by + b.h);
-      ctx.lineTo(bx + 18, by + b.h);
-      ctx.lineTo(bx, by + b.h + 12);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.moveTo(bx + b.w, by + b.h);
-      ctx.lineTo(bx + b.w - 18, by + b.h);
-      ctx.lineTo(bx + b.w, by + b.h + 12);
-      ctx.closePath();
-      ctx.fill();
-
-      // Main bridge deck
-      ctx.shadowColor = urgent ? '#ef4444' : palette.bridgeStroke;
-      ctx.shadowBlur = 10;
-      ctx.fillStyle = urgent ? 'rgba(239, 68, 68, 0.32)' : palette.bridgeFill;
-      ctx.fillRect(bx, by, b.w, b.h);
-      ctx.shadowBlur = 0;
-
-      ctx.strokeStyle = urgent ? '#f87171' : palette.bridgeStroke;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(bx + 1, by + 1, b.w - 2, b.h - 2);
-
-      // Deck segments
-      ctx.strokeStyle = palette.accentBright;
-      ctx.lineWidth = 1;
-      for (let sx = bx + 20; sx < bx + b.w - 4; sx += 20) {
-        ctx.beginPath();
-        ctx.moveTo(sx, by + 3);
-        ctx.lineTo(sx, by + b.h - 3);
-        ctx.stroke();
-      }
-
-      if (b.crumbleRemaining !== null && b.crumbleRemaining > 0) {
-        const maxWindow = b.crumbleDelay + pastOffsetAbsSec;
-        const ratio = b.crumbleRemaining / maxWindow;
-        const badgeColor = urgent ? '#f87171' : '#fbbf24';
-        drawPillBadge(
-          ctx,
-          bx + b.w / 2,
-          by - 8,
-          `CRUMBLE IN ${b.crumbleRemaining.toFixed(1)}s`,
-          badgeColor,
-          ratio
-        );
-      }
-    } else {
-      // Crumbled ghost silhouette
-      ctx.setLineDash([5, 5]);
-      ctx.strokeStyle = 'rgba(71, 85, 105, 0.42)';
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2);
-      ctx.setLineDash([]);
-
-      ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = 'rgba(71, 85, 105, 0.72)';
-      ctx.textAlign = 'center';
-      ctx.fillText('CRUMBLED', b.x + b.w / 2, b.y - 6);
     }
   }
   ctx.restore();
@@ -452,223 +224,6 @@ function drawGates(
       drawPillBadge(ctx, badgeCenterX, badgeBottomY, label, mode === 'future' ? '#7c3aed' : '#059669');
     }
   }
-  ctx.restore();
-}
-
-function drawLasers(
-  ctx: CanvasRenderingContext2D,
-  lasers: EvaluatedLaser[],
-  worldTime: number,
-  palette: TimelinePalette
-): void {
-  ctx.save();
-  for (const laser of lasers) {
-    const bottomY = laser.y + laser.height;
-
-    // Ceiling emitter housing
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(laser.x - 12, laser.y - 8, 24, 10);
-    ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(laser.x - 12, laser.y - 8, 24, 10);
-
-    // Emitter lens LED
-    const ledColor =
-      laser.state === 'firing' ? '#f43f5e' : laser.state === 'warning' ? '#fbbf24' : '#475569';
-    ctx.fillStyle = ledColor;
-    ctx.beginPath();
-    ctx.arc(laser.x, laser.y + 3, 4, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (laser.state === 'warning') {
-      const pulse = 0.5 + 0.5 * Math.abs(Math.sin(worldTime * (6 + 10 * laser.warningIntensity)));
-      ctx.strokeStyle = `rgba(217, 119, 6, ${pulse.toFixed(2)})`;
-      ctx.lineWidth = 2;
-      ctx.setLineDash([7, 7]);
-      ctx.lineDashOffset = -worldTime * 48;
-      ctx.beginPath();
-      ctx.moveTo(laser.x, laser.y + 5);
-      ctx.lineTo(laser.x, bottomY);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Floor warning reticle
-      ctx.strokeStyle = `rgba(225, 29, 72, ${pulse.toFixed(2)})`;
-      ctx.beginPath();
-      ctx.moveTo(laser.x - 10, bottomY - 1);
-      ctx.lineTo(laser.x + 10, bottomY - 1);
-      ctx.stroke();
-
-      ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = '#b45309';
-      ctx.textAlign = 'center';
-      ctx.fillText(`! ${laser.timeUntilFire.toFixed(1)}s`, laser.x, laser.y - 14);
-    } else if (laser.state === 'firing') {
-      // Outer neon glow beam
-      ctx.shadowColor = palette.laserGlow;
-      ctx.shadowBlur = 18;
-      ctx.fillStyle = palette.laserGlow;
-      ctx.fillRect(laser.x - 6, laser.y + 4, 12, laser.height - 4);
-
-      // White-hot inner core
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = palette.laserCore;
-      ctx.fillRect(laser.x - 2, laser.y + 4, 4, laser.height - 4);
-
-      // Floor spark flare
-      const flareR = 6 + Math.sin(worldTime * 40) * 2;
-      ctx.fillStyle = palette.laserCore;
-      ctx.beginPath();
-      ctx.arc(laser.x, bottomY - 2, flareR, Math.PI, 0);
-      ctx.fill();
-    }
-  }
-  ctx.restore();
-}
-
-function drawPortal(
-  ctx: CanvasRenderingContext2D,
-  portal: Rect,
-  worldTime: number
-): void {
-  ctx.save();
-  const cx = portal.x + portal.w / 2;
-  const cy = portal.y + portal.h / 2;
-  const pulse = 1 + Math.sin(worldTime * 4) * 0.05;
-
-  // Outer portal ring
-  ctx.shadowColor = '#7c3aed';
-  ctx.shadowBlur = 14;
-  ctx.strokeStyle = '#7c3aed';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.ellipse(cx, cy, (portal.w / 2) * pulse, (portal.h / 2) * pulse, 0, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // Inner bright glow fill
-  const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, portal.h / 2);
-  grad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
-  grad.addColorStop(0.5, 'rgba(167, 139, 250, 0.55)');
-  grad.addColorStop(1, 'rgba(124, 58, 237, 0.12)');
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.ellipse(cx, cy, (portal.w / 2 - 3) * pulse, (portal.h / 2 - 3) * pulse, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Floating diamond core
-  const bobY = cy + Math.sin(worldTime * 3.2) * 4;
-  ctx.fillStyle = '#ffffff';
-  ctx.strokeStyle = '#6d28d9';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(cx, bobY - 12);
-  ctx.lineTo(cx + 9, bobY);
-  ctx.lineTo(cx, bobY + 12);
-  ctx.lineTo(cx - 9, bobY);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  ctx.shadowBlur = 0;
-
-  ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillStyle = '#4c1d95';
-  ctx.textAlign = 'center';
-  ctx.fillText('SYNC CORE', cx, portal.y - 10);
-  ctx.restore();
-}
-
-function drawEcho(
-  ctx: CanvasRenderingContext2D,
-  echo: EchoState,
-  worldTime: number
-): void {
-  ctx.save();
-  const cx = echo.x + ECHO_WIDTH / 2;
-
-  if (echo.dead) {
-    // Glitch shatter particles on death
-    ctx.fillStyle = '#67e8f9';
-    for (let i = 0; i < 8; i++) {
-      const angle = (i / 8) * Math.PI * 2 + worldTime * 10;
-      const dist = 6 + ((worldTime * 90) % 18);
-      const px = cx + Math.cos(angle) * dist - 2;
-      const py = echo.y + ECHO_HEIGHT / 2 + Math.sin(angle) * dist - 2;
-      ctx.fillRect(px, py, 4, 4);
-    }
-    ctx.restore();
-    return;
-  }
-
-  const isMoving = Math.abs(echo.vx) > 10 && echo.grounded;
-  const walkPhase = isMoving ? Math.sin(worldTime * 16) : 0;
-  const bobY = isMoving ? Math.abs(Math.cos(worldTime * 16)) * -2 : 0;
-
-  // Ground shadow
-  if (echo.grounded) {
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
-    ctx.beginPath();
-    ctx.ellipse(cx, echo.y + ECHO_HEIGHT, 10, 3, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  ctx.shadowColor = 'rgba(15, 23, 42, 0.22)';
-  ctx.shadowBlur = 8;
-
-  // Legs
-  const legTopY = echo.y + 29 + bobY;
-  const leftLegOffset = echo.grounded ? walkPhase * 4 : -2;
-  const rightLegOffset = echo.grounded ? -walkPhase * 4 : 2;
-  ctx.strokeStyle = '#1e293b';
-  ctx.lineWidth = 3;
-  ctx.lineCap = 'round';
-
-  ctx.beginPath();
-  ctx.moveTo(cx - 4, legTopY);
-  ctx.lineTo(cx - 4 + leftLegOffset, echo.y + ECHO_HEIGHT - 1);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(cx + 4, legTopY);
-  ctx.lineTo(cx + 4 + rightLegOffset, echo.y + ECHO_HEIGHT - 1);
-  ctx.stroke();
-
-  // Torso (warm architectural white + coral-amber scarf accent inspired by ui-design.mp4)
-  ctx.fillStyle = '#ffffff';
-  ctx.strokeStyle = '#1e293b';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.roundRect(cx - 6, echo.y + 18 + bobY, 12, 12, 3);
-  ctx.fill();
-  ctx.stroke();
-
-  // Scarf / collar accent
-  ctx.fillStyle = '#f97316';
-  ctx.fillRect(cx - 7, echo.y + 17 + bobY, 14, 4);
-
-  // Head
-  const headX = echo.x + 2;
-  const headY = echo.y + bobY;
-  const headW = ECHO_WIDTH - 4;
-  const headH = 17;
-  ctx.fillStyle = '#f8fafc';
-  ctx.strokeStyle = '#1e293b';
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  ctx.roundRect(headX, headY, headW, headH, 4);
-  ctx.fill();
-  ctx.stroke();
-  ctx.shadowBlur = 0;
-
-  // Directional dark-teal visor & eyes
-  const eyeOffsetX = echo.facing * 2.5;
-  ctx.fillStyle = '#0f172a';
-  ctx.beginPath();
-  ctx.roundRect(headX + 3 + echo.facing * 1.5, headY + 4, headW - 6, 8, 2);
-  ctx.fill();
-  ctx.fillStyle = '#67e8f9';
-  ctx.fillRect(cx - 4 + eyeOffsetX, headY + 6, 2.5, 4);
-  ctx.fillRect(cx + 1.5 + eyeOffsetX, headY + 6, 2.5, 4);
-
   ctx.restore();
 }
 
@@ -850,9 +405,9 @@ function drawViewportChrome(
 
       const localX = overlap.x - myBounds.viewportX;
       const localY = overlap.y - myBounds.viewportY;
-      const otherPalette = PALETTES[otherMode];
+      const otherColor = TEMPLE_MODE[otherMode].ink;
 
-      ctx.strokeStyle = otherPalette.accent;
+      ctx.strokeStyle = otherColor;
       ctx.lineWidth = 1.5;
       ctx.setLineDash([6, 4]);
       ctx.strokeRect(localX + 1, localY + 1, Math.max(0, overlap.w - 2), Math.max(0, overlap.h - 2));
@@ -888,21 +443,13 @@ export function renderFrame(
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  const palette = PALETTES[mode];
+  const palette = { ...PALETTES[mode], accent: TEMPLE_MODE[mode].ink, borderGlow: TEMPLE_MODE[mode].border };
   const modeOffsetSec = getTimelineOffset(level, mode);
-  const pastOffsetAbsSec = Math.abs(getTimelineOffset(level, 'past'));
   const localT = snapshot.worldTime + modeOffsetSec;
   const world: EvaluatedWorld = evaluateWorld(level, localT, snapshot.eventLog, {
     isFutureView: mode === 'future',
     worldTime: snapshot.worldTime,
   });
-
-  // Fill background
-  const bgGrad = ctx.createLinearGradient(0, 0, 0, viewH);
-  bgGrad.addColorStop(0, palette.bg);
-  bgGrad.addColorStop(1, palette.bgSecondary);
-  ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, viewW, viewH);
 
   // Translate to desktop-aligned world space
   const offsetX = snapshot.worldAnchor.x - myBounds.viewportX;
@@ -911,18 +458,18 @@ export function renderFrame(
   ctx.save();
   ctx.translate(offsetX, offsetY);
 
-  drawCyberGrid(ctx, level, palette, offsetX, offsetY, viewW, viewH);
-  drawPlatforms(ctx, world.platforms, palette);
+  drawTempleBackdrop(ctx, level, { x: -offsetX, y: -offsetY, w: viewW, h: viewH });
+  drawTemplePlatforms(ctx, world.platforms);
   drawQuantumZones(ctx, level.quantumZones, palette);
   drawMovingPlatforms(ctx, world.movingPlatforms, snapshot.worldTime, palette);
-  drawSpikes(ctx, world.spikes, palette);
-  drawBridges(ctx, world.bridges, snapshot.worldTime, pastOffsetAbsSec, palette);
+  drawTempleSpikes(ctx, world.spikes);
+  drawTempleBridges(ctx, world.bridges);
   drawLevers(ctx, world.levers);
   drawGates(ctx, world.gates, mode, modeOffsetSec, palette);
-  drawLasers(ctx, world.lasers, snapshot.worldTime, palette);
+  drawTempleLasers(ctx, world.lasers, mode, snapshot.worldTime);
   drawQuantumHazards(ctx, world.quantumHazards);
-  drawPortal(ctx, level.portal, snapshot.worldTime);
-  drawEcho(ctx, snapshot.echo, snapshot.worldTime);
+  drawTemplePortal(ctx, level.portal);
+  drawTempleEcho(ctx, snapshot.echo, snapshot.worldTime);
 
   ctx.restore();
 
