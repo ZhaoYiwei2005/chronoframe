@@ -12,9 +12,9 @@ import { CURSED_FUTURE_PALETTE, ECHO_HEIGHT, ECHO_WIDTH, getFragmentsWindowPalet
 import type { RenderInk, RenderSkin } from './renderer';
 import type { EvaluatedLaser, EvaluatedLaserSequence, EvaluatedQuantumHazard } from './timeline';
 
-type ArtKey = 'ruins-sky' | 'ledge' | 'bridge' | 'echo' | 'emitter' | 'portal';
+type ArtKey = 'ruins-sky' | 'ledge' | 'bridge' | 'echo' | 'emitter' | 'portal' | 'quantum-shot-holo' | 'quantum-shot-real' | 'quantum-impact-holo' | 'quantum-impact-real';
 
-const ART_KEYS: readonly ArtKey[] = ['ruins-sky', 'ledge', 'bridge', 'echo', 'emitter', 'portal'];
+const ART_KEYS: readonly ArtKey[] = ['ruins-sky', 'ledge', 'bridge', 'echo', 'emitter', 'portal', 'quantum-shot-holo', 'quantum-shot-real', 'quantum-impact-holo', 'quantum-impact-real'];
 const ART_SETTLE_TIMEOUT_MS = 4000;
 
 interface ArtEntry {
@@ -206,8 +206,6 @@ const BEAM_INNER = '#cf583e';
 const BEAM_HALO_RGB = '182, 84, 54';
 const WARNING_AMBER = '#ffd18e';
 const SAFE_JADE = '#91c6ad';
-const ENAMEL_RGB = '120, 154, 185';
-const EMBER_RGB = '196, 84, 64';
 const SLOT_APERTURES = [0.22, 0.5, 0.78] as const;
 
 /** Small deterministic jitter so chipped edges hold still between frames. */
@@ -304,99 +302,6 @@ function paintStoneBlock(ctx: CanvasRenderingContext2D, x: number, y: number, w:
   ctx.lineTo(x + w - 0.5, y + c2);
   ctx.lineTo(x + w - 0.5, y + h - 3);
   ctx.stroke();
-}
-
-/** Normalized clock-hand outline, nose at u=0. */
-const HAND_OUTLINE: ReadonlyArray<readonly [number, number]> = [
-  [0, 0.5],
-  [0.53, 0.05],
-  [1, 0.2],
-  [0.88, 0.53],
-  [1, 0.8],
-  [0.53, 0.95],
-];
-
-/**
- * Faceted clock hand inside a rect. `map` turns (u along the flight axis from the nose,
- * v across it) into world coordinates, so skimmers and falling shards share one shape.
- */
-function paintClockHand(
-  ctx: CanvasRenderingContext2D,
-  map: (u: number, v: number) => [number, number],
-  rgb: string,
-  alpha: number,
-  bodyLength: number
-): void {
-  const pt = (u: number, v: number) => map(u, v);
-
-  // Two tapered ribbons behind the tail (1.3 and 0.8 body lengths).
-  const ribbons: Array<[number, number, number, number]> = [
-    [0.3, 0.45, 1.3, 0.28],
-    [0.56, 0.68, 0.8, 0.14],
-  ];
-  for (const [v0, v1, len, rootAlpha] of ribbons) {
-    const [ax, ay] = pt(1, v0);
-    const [bx, by] = pt(1, v1);
-    const [tx, ty] = pt(1 + len, (v0 + v1) / 2);
-    const grad = ctx.createLinearGradient((ax + bx) / 2, (ay + by) / 2, tx, ty);
-    grad.addColorStop(0, `rgba(${rgb}, ${(rootAlpha * alpha).toFixed(3)})`);
-    grad.addColorStop(1, `rgba(${rgb}, 0)`);
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.moveTo(ax, ay);
-    ctx.lineTo(tx, ty);
-    ctx.lineTo(bx, by);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  ctx.globalAlpha = alpha;
-  const outline = () => {
-    ctx.beginPath();
-    HAND_OUTLINE.forEach(([u, v], i) => {
-      const [x, y] = pt(u, v);
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    });
-    ctx.closePath();
-  };
-  outline();
-  ctx.fillStyle = `rgb(${rgb})`;
-  ctx.fill();
-
-  // Shadow facet below the nose-to-tail ridge.
-  ctx.save();
-  outline();
-  ctx.clip();
-  const [nx, ny] = pt(0, 0.5);
-  const [hx, hy] = pt(0.88, 0.53);
-  const [lx, ly] = pt(1, 0.8);
-  const [sx, sy] = pt(0.53, 0.95);
-  ctx.fillStyle = 'rgba(17, 19, 25, 0.38)';
-  ctx.beginPath();
-  ctx.moveTo(nx, ny);
-  ctx.lineTo(hx, hy);
-  ctx.lineTo(lx, ly);
-  ctx.lineTo(sx, sy);
-  ctx.closePath();
-  ctx.fill();
-
-  // Brass collar at 0.75 of the body.
-  const [c0x, c0y] = pt(0.73, 0);
-  const [c1x, c1y] = pt(0.77, 1);
-  ctx.fillStyle = BRASS;
-  ctx.fillRect(Math.min(c0x, c1x), Math.min(c0y, c1y), Math.max(1, Math.abs(c1x - c0x)), Math.max(1, Math.abs(c1y - c0y)));
-  ctx.restore();
-
-  // Ridge glint catching the scene light.
-  ctx.strokeStyle = 'rgba(255, 241, 213, 0.7)';
-  ctx.lineWidth = Math.max(0.6, bodyLength * 0.03);
-  ctx.beginPath();
-  ctx.moveTo(nx, ny);
-  const [ux, uy] = pt(0.53, 0.05);
-  ctx.lineTo(ux, uy);
-  ctx.stroke();
-  ctx.globalAlpha = 1;
 }
 
 export function createFragmentsSkin(): RenderSkin {
@@ -582,89 +487,33 @@ export function createFragmentsSkin(): RenderSkin {
       return true;
     },
 
-    drawQuantumTurret(ctx, x, y) {
-      // Squat six-sided stone socket inside the Classic 22×20 area.
-      const hex: Array<[number, number]> = [
-        [x + 5, y], [x + 17, y], [x + 22, y + 10], [x + 17, y + 20], [x + 5, y + 20], [x, y + 10],
-      ];
-      ctx.beginPath();
-      hex.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
-      ctx.closePath();
-      ctx.fillStyle = STONE_FACE;
-      ctx.fill();
-      ctx.strokeStyle = STONE_OCCLUDED;
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.strokeStyle = STONE_LIT;
-      ctx.beginPath();
-      ctx.moveTo(x + 5, y + 0.5);
-      ctx.lineTo(x + 17, y + 0.5);
-      ctx.lineTo(x + 21.5, y + 10);
-      ctx.stroke();
-      // Bronze concentric time dial with a left-facing slit in flight-guide enamel.
-      const cx = x + 11;
-      const cy = y + 10;
-      ctx.strokeStyle = BRASS;
-      ctx.lineWidth = 1.2;
-      for (const r of [6, 3.5]) {
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.fillStyle = `rgb(${ENAMEL_RGB})`;
-      ctx.fillRect(cx - 7, cy - 1, 6, 2);
+    drawQuantumTurret() {
       return true;
     },
 
-    drawQuantumHazard(ctx, qh: EvaluatedQuantumHazard) {
-      const real = qh.visual === 'collapsed-real';
-      const rgb = real ? EMBER_RGB : ENAMEL_RGB;
-      if (qh.kind === 'skimmer') {
-        // Flies left: nose at the rect's left edge, ribbons trail to the right.
-        paintClockHand(ctx, (u, v) => [qh.x + u * qh.w, qh.y + v * qh.h], rgb, qh.alpha, qh.w);
-        return true;
+    drawQuantumHazard(ctx, hazard: EvaluatedQuantumHazard) {
+      if (hazard.visual === 'collapsed-ghost') return true;
+      const material = hazard.visual === 'collapsed-real' ? 'real' : 'holo';
+      const blast = hazard.kind === 'strike' && hazard.phase === 'active';
+      const atlas = art(`quantum-${blast ? 'impact' : 'shot'}-${material}`);
+      if (!atlas) return false;
+
+      const { x, y, w, h, progress } = hazard;
+      const frameCount = blast ? 45 : 32;
+      const frame = Math.min(frameCount - 1, Math.floor(Math.max(0, progress) * frameCount));
+      const column = frame % 8;
+      const row = Math.floor(frame / 8);
+      if (blast) {
+        // First 286 source rows span the hazard; remaining rows contain floor reflection.
+        ctx.drawImage(atlas, column * 122, row * 290, 122, 290, x, y, w, h * 290 / 286);
+      } else {
+        const falling = hazard.kind === 'strike';
+        ctx.translate(x, falling ? y + h : y);
+        if (falling) ctx.rotate(-Math.PI / 2);
+        // The first 80 source pixels are the body. Only the wake extends past the hitbox.
+        ctx.drawImage(atlas, column * 160, row * 65, 160, 65, 0, 0,
+          (falling ? h : w) * 2, falling ? w : h);
       }
-      if (qh.phase === 'dropping') {
-        // Falls nose-down with its trail above.
-        paintClockHand(
-          ctx,
-          (u, v) => [qh.x + v * qh.w, qh.y + qh.h - u * qh.h],
-          rgb,
-          Math.min(1, qh.alpha + 0.35),
-          qh.h
-        );
-        return true;
-      }
-      // Strike blast over the full evaluated footprint, fading with existing progress.
-      const decay = 1 - 0.35 * qh.progress;
-      const bodyAlpha = Math.max(0.08, qh.alpha * (real ? 0.62 : 0.42) * decay);
-      const edgeAlpha = Math.max(0.15, qh.alpha * 0.9 * decay);
-      const wash = ctx.createLinearGradient(0, qh.y, 0, qh.y + qh.h);
-      wash.addColorStop(0, `rgba(${rgb}, ${(bodyAlpha * 0.55).toFixed(3)})`);
-      wash.addColorStop(1, `rgba(${rgb}, ${bodyAlpha.toFixed(3)})`);
-      ctx.fillStyle = wash;
-      ctx.fillRect(qh.x, qh.y, qh.w, qh.h);
-      // Dust wash rising from the floor.
-      ctx.fillStyle = `rgba(222, 198, 164, ${(0.18 * decay * qh.alpha).toFixed(3)})`;
-      ctx.fillRect(qh.x - 2, qh.y + qh.h * 0.55, qh.w + 4, qh.h * 0.45);
-      // Jagged lit stone edge along the impact line.
-      const seed = qh.cycleIndex * 2 + (qh.branch === 'a' ? 0 : 1);
-      const baseY = qh.y + qh.h - 6;
-      ctx.beginPath();
-      ctx.moveTo(qh.x - 1, qh.y + qh.h);
-      const teeth = Math.max(4, Math.round(qh.w / 8));
-      for (let i = 0; i <= teeth; i++) {
-        const px = qh.x - 1 + ((qh.w + 2) * i) / teeth;
-        const py = baseY - chip(seed * 31 + i) * 5;
-        ctx.lineTo(px, py);
-      }
-      ctx.lineTo(qh.x + qh.w + 1, qh.y + qh.h);
-      ctx.closePath();
-      ctx.fillStyle = `rgba(${rgb}, ${edgeAlpha.toFixed(3)})`;
-      ctx.fill();
-      ctx.strokeStyle = `rgba(222, 198, 164, ${edgeAlpha.toFixed(3)})`;
-      ctx.lineWidth = real ? 1.5 : 1;
-      ctx.stroke();
       return true;
     },
 
