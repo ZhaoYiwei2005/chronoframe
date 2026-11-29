@@ -553,6 +553,26 @@ function drawLasers(
   ctx.restore();
 }
 
+function drawPortalCountdown(
+  ctx: CanvasRenderingContext2D,
+  worldWidth: number,
+  worldTime: number,
+  portalExpireSec: number
+): void {
+  const remaining = Math.max(0, portalExpireSec - worldTime);
+  const label =
+    remaining > 0
+      ? `SYNC CORE CLOSED IN ${remaining.toFixed(1)}s`
+      : 'SYNC CORE CLOSED';
+  ctx.save();
+  ctx.font = 'bold 22px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = remaining < 1.5 ? '#e11d48' : '#7c3aed';
+  ctx.fillText(label, worldWidth / 2, 122);
+  ctx.restore();
+}
+
 function drawPortal(
   ctx: CanvasRenderingContext2D,
   portal: Rect,
@@ -580,7 +600,7 @@ function drawPortal(
     ctx.textAlign = 'center';
     ctx.fillText('CORE GONE', cx, portal.y - 10);
     if (mode === 'present') {
-      drawPillBadge(ctx, worldWidth / 2, 66, 'SYNC CORE CLOSED', '#e11d48', 0);
+      drawPortalCountdown(ctx, worldWidth, worldTime, portalExpireSec);
     }
     ctx.restore();
     return;
@@ -628,14 +648,7 @@ function drawPortal(
   ctx.fillText('SYNC CORE', cx, portal.y - 10);
 
   if (portalExpireSec !== undefined && mode === 'present') {
-    const remaining = Math.max(0, portalExpireSec - worldTime);
-    const ratio = portalExpireSec > 0 ? remaining / portalExpireSec : 0;
-    const badgeColor = remaining < 1.5 ? '#e11d48' : '#7c3aed';
-    const label =
-      remaining > 0
-        ? `SYNC CORE CLOSED IN ${remaining.toFixed(1)}s`
-        : 'SYNC CORE CLOSED';
-    drawPillBadge(ctx, worldWidth / 2, 66, label, badgeColor, ratio);
+    drawPortalCountdown(ctx, worldWidth, worldTime, portalExpireSec);
   }
   ctx.restore();
 }
