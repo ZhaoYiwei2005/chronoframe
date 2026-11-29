@@ -1168,6 +1168,20 @@ export function renderFrame(
   drawLasers(ctx, world.lasers, snapshot.worldTime, palette);
   drawLaserSequences(ctx, world.laserSequences, snapshot.worldTime, mode, palette);
   drawQuantumHazards(ctx, world.quantumHazards);
+  if (mode === 'present' && level.id === 'level-4') {
+    ctx.save();
+    ctx.font = 'bold 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#1e293b';
+    ctx.fillText(
+      "OBSERVE HAZARDS WITH FUTURE TO REVEAL THE REAL ONE — BUT DON'T TOUCH CURSED FUTURE!",
+      level.worldWidth / 2,
+      62
+    );
+    ctx.restore();
+  }
+
   drawPortal(
     ctx,
     level.portal,
