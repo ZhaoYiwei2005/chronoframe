@@ -137,6 +137,23 @@ export interface RenderSkin {
   drawQuantumHazard(ctx: CanvasRenderingContext2D, hazard: EvaluatedQuantumHazard): boolean;
   drawPortal(ctx: CanvasRenderingContext2D, portal: Rect, worldTime: number): boolean;
   drawEcho(ctx: CanvasRenderingContext2D, echo: EchoState, worldTime: number): boolean;
+  /**
+   * Level 5 mechanisms (optional). Same rule as above: paint only, at the given geometry;
+   * omit or return false to keep the Classic shape. Labels, lock icons and badges stay Classic.
+   */
+  drawLadder?(ctx: CanvasRenderingContext2D, ladder: Rect, color: string, tinted: boolean): boolean;
+  drawHatch?(ctx: CanvasRenderingContext2D, hatch: Rect, open: boolean, color: string, palette: TimelinePalette): boolean;
+  drawPressurePlate?(ctx: CanvasRenderingContext2D, plate: Rect, pressed: boolean, color: string, onCeiling: boolean): boolean;
+  drawBalloonBox?(ctx: CanvasRenderingContext2D, x: number, y: number, size: number): boolean;
+  drawSwitch?(
+    ctx: CanvasRenderingContext2D,
+    sw: Rect,
+    kind: 'jump' | 'floor',
+    hit: boolean,
+    color: string,
+    rodTop: number
+  ): boolean;
+  drawPlateLaser?(ctx: CanvasRenderingContext2D, laser: EvaluatedWorld['plateLasers'][number], color: string): boolean;
 }
 
 /** Runs one art hook behind a guard; any throw retires the skin and restores canvas state. */
@@ -1407,12 +1424,16 @@ function drawHatches(
   ctx: CanvasRenderingContext2D,
   level: LevelConfig,
   mech: MechanismState,
-  palette: TimelinePalette
+  palette: TimelinePalette,
+  art: RenderSkin | null = null
 ): void {
   ctx.save();
   for (const hatch of level.hatches ?? []) {
     const color = hatch.color ?? palette.accent;
-    if (mech.hatchOpen[hatch.id]) {
+    const open = mech.hatchOpen[hatch.id] === true;
+    if (paintArt(ctx, art, false, (skin) => skin.drawHatch?.(ctx, hatch, open, color, palette) ?? false)) {
+      // painted by the skin
+    } else if (open) {
       // Flap swung up on its left hinge
       ctx.strokeStyle = color;
       ctx.lineWidth = 4;
@@ -1441,7 +1462,8 @@ function drawLadders(
   snapshot: WorldSnapshot,
   mech: MechanismState,
   mode: TimelineMode,
-  ink: RenderInk = CLASSIC_INK
+  ink: RenderInk = CLASSIC_INK,
+  art: RenderSkin | null = null
 ): void {
   ctx.save();
   const activeIds = new Set(mech.activeLadders.map((l) => l.id));
@@ -1462,6 +1484,16 @@ function drawLadders(
     }
     const flicker = left !== null && left < 1 && Math.floor(snapshot.worldTime * 12) % 2 === 0;
     ctx.globalAlpha = flicker ? 0.35 : 1;
+    if (paintArt(ctx, art, false, (skin) => skin.drawLadder?.(ctx, ladder, color, !!ladder.color) ?? false)) {
+      ctx.globalAlpha = 1;
+      if (left !== null) {
+        drawLockIcon(ctx, ladder.x + ladder.w + 4, ladder.y + 20, color);
+        if (mode === 'present') {
+          drawPillBadge(ctx, ladder.x + ladder.w / 2, ladder.y - 6, `CRUMBLES ${left.toFixed(1)}s`, left < 1.5 ? '#e11d48' : color, undefined, false, ink);
+        }
+      }
+      continue;
+    }
     ctx.strokeStyle = color;
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -1492,19 +1524,21 @@ function drawSwitches(
   ctx: CanvasRenderingContext2D,
   level: LevelConfig,
   snapshot: WorldSnapshot,
-  ink: RenderInk = CLASSIC_INK
+  ink: RenderInk = CLASSIC_INK,
+  art: RenderSkin | null = null
 ): void {
   ctx.save();
   for (const sw of level.switches ?? []) {
     const color = sw.color ?? ink.mechanismNeutral;
     const hit = snapshot.eventLog.some((e) => e.type === 'SWITCH_HIT' && e.entityId === sw.id);
-    if (sw.kind === 'jump') {
-      // Rod up to the underside of the floor above
-      const cx = sw.x + sw.w / 2;
-      let top = sw.y - 70;
-      for (const p of level.platforms) {
-        if (p.x <= cx && cx <= p.x + p.w && p.y + p.h <= sw.y) top = Math.max(top, p.y + p.h);
-      }
+    // Rod up to the underside of the floor above (jump switches)
+    const cx = sw.x + sw.w / 2;
+    let top = sw.y - 70;
+    for (const p of level.platforms) {
+      if (p.x <= cx && cx <= p.x + p.w && p.y + p.h <= sw.y) top = Math.max(top, p.y + p.h);
+    }
+    const painted = paintArt(ctx, art, false, (skin) => skin.drawSwitch?.(ctx, sw, sw.kind, hit, color, top) ?? false);
+    if (!painted && sw.kind === 'jump') {
       ctx.strokeStyle = ink.mechanismNeutral;
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -1512,13 +1546,15 @@ function drawSwitches(
       ctx.lineTo(cx, sw.y);
       ctx.stroke();
     }
-    ctx.fillStyle = hit ? color : ink.switchIdleFill;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(sw.x, sw.y, sw.w, sw.h, 3);
-    ctx.fill();
-    ctx.stroke();
+    if (!painted) {
+      ctx.fillStyle = hit ? color : ink.switchIdleFill;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(sw.x, sw.y, sw.w, sw.h, 3);
+      ctx.fill();
+      ctx.stroke();
+    }
     ctx.font = `bold 9px ${MONO_FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -1533,21 +1569,26 @@ function drawPlates(
   ctx: CanvasRenderingContext2D,
   level: LevelConfig,
   world: EvaluatedWorld,
-  ink: RenderInk = CLASSIC_INK
+  ink: RenderInk = CLASSIC_INK,
+  art: RenderSkin | null = null
 ): void {
   ctx.save();
   for (const cfg of level.pressurePlates ?? []) {
     const plate = world.plates.find((p) => p.id === cfg.id);
     const color = cfg.color ?? ink.mechanismNeutral;
-    ctx.globalAlpha = plate?.pressed ? 1 : 0.45;
-    if (plate?.pressed) {
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 10;
+    const pressed = plate?.pressed === true;
+    const onCeiling = cfg.pressedWhenBox === 'docked';
+    if (!paintArt(ctx, art, false, (skin) => skin.drawPressurePlate?.(ctx, cfg, pressed, color, onCeiling) ?? false)) {
+      ctx.globalAlpha = pressed ? 1 : 0.45;
+      if (pressed) {
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 10;
+      }
+      ctx.fillStyle = color;
+      ctx.fillRect(cfg.x, cfg.y, cfg.w, cfg.h);
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = 1;
     }
-    ctx.fillStyle = color;
-    ctx.fillRect(cfg.x, cfg.y, cfg.w, cfg.h);
-    ctx.shadowBlur = 0;
-    ctx.globalAlpha = 1;
     ctx.font = `bold 9px ${MONO_FONT}`;
     ctx.textAlign = 'center';
     ctx.fillStyle = color;
@@ -1562,8 +1603,10 @@ function drawBalloonBox(
   box: EvaluatedBox,
   x: number,
   y: number,
-  ink: RenderInk = CLASSIC_INK
+  ink: RenderInk = CLASSIC_INK,
+  art: RenderSkin | null = null
 ): void {
+  if (paintArt(ctx, art, false, (skin) => skin.drawBalloonBox?.(ctx, x, y, box.w) ?? false)) return;
   ctx.save();
   const s = box.w;
   ctx.strokeStyle = ink.mechanismNeutral;
@@ -1597,13 +1640,20 @@ function drawBalloonBox(
   ctx.restore();
 }
 
-function drawPlateLasers(ctx: CanvasRenderingContext2D, lasers: EvaluatedWorld['plateLasers']): void {
+function drawPlateLasers(
+  ctx: CanvasRenderingContext2D,
+  lasers: EvaluatedWorld['plateLasers'],
+  art: RenderSkin | null = null
+): void {
   ctx.save();
   for (const laser of lasers) {
     const color = laser.color ?? '#e11d48';
-    ctx.fillStyle = color;
-    ctx.fillRect(laser.x - 7, laser.y, 14, 8);
-    if (laser.lethal) {
+    const painted = paintArt(ctx, art, false, (skin) => skin.drawPlateLaser?.(ctx, laser, color) ?? false);
+    if (!painted) {
+      ctx.fillStyle = color;
+      ctx.fillRect(laser.x - 7, laser.y, 14, 8);
+    }
+    if (!painted && laser.lethal) {
       ctx.globalAlpha = 0.25;
       ctx.fillRect(laser.x - 5, laser.y + 8, 10, laser.height - 8);
       ctx.globalAlpha = 1;
@@ -1793,13 +1843,16 @@ export function renderFrame(
   drawQuantumHazards(ctx, world.quantumHazards, ink, art);
   const mech = hasMechanisms(level) ? computeRenderMechanisms(level, snapshot, allWindows) : null;
   if (mech) {
-    drawPlateLasers(ctx, world.plateLasers);
-    drawLadders(ctx, level, snapshot, mech, mode, ink);
-    drawHatches(ctx, level, mech, palette);
-    drawSwitches(ctx, level, snapshot, ink);
-    drawPlates(ctx, level, world, ink);
+    drawPlateLasers(ctx, world.plateLasers, art);
+    // Hatches first so ladder badges (CRUMBLES Xs) stay readable over an open flap
+    drawHatches(ctx, level, mech, palette, art);
+    drawLadders(ctx, level, snapshot, mech, mode, ink, art);
+    drawSwitches(ctx, level, snapshot, ink, art);
+    drawPlates(ctx, level, world, ink, art);
     drawCheckpoint(ctx, level, snapshot, ink);
-    if (world.box && world.box.state !== 'carried') drawBalloonBox(ctx, world.box, world.box.x, world.box.y, ink);
+    if (world.box && world.box.state !== 'carried') {
+      drawBalloonBox(ctx, world.box, world.box.x, world.box.y, ink, art);
+    }
     // Colour tag on laser banks switched off by a switch (matches that switch)
     for (const seq of level.laserSequences ?? []) {
       if (!seq.color) continue;
@@ -1842,7 +1895,7 @@ export function renderFrame(
   }
   drawEcho(ctx, snapshot.echo, snapshot.worldTime, art);
   if (mech && world.box?.state === 'carried' && !snapshot.echo.dead) {
-    drawBalloonBox(ctx, world.box, snapshot.echo.x + 1, snapshot.echo.y - 25, ink);
+    drawBalloonBox(ctx, world.box, snapshot.echo.x + 1, snapshot.echo.y - 25, ink, art);
   }
   if (mech && mode === 'present') drawMechanismHints(ctx, level, snapshot, world, mech, ink);
 
