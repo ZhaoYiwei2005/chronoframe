@@ -37,9 +37,11 @@ plate D is fast-forwarded in the demo.
   10–15s after B, or reopen C after switch 9 and skip the whole return trip.
 - **Colour match:** each trigger shares a colour with what it controls. B + ladder 5 orange, D + gate F green,
   E + laser I blue, switch 9 + portal 12 / lasers H / gate C gold.
-- **SAVE** on floor 2 next to C. Dying after it respawns you there and resets floors 2–3 (box back at 6, plates, F, I, H,
-  switch 9 undone; A stays at 4; the clock keeps running). Stuck? The spikes left of F, or dropping to 11 and into the
-  pit, send you back to SAVE.
+- **SAVE** is a flag on floor 2, just right of hole C. **It only saves when Echo touches the flag** (climbing up isn't
+  enough), so after ladder 5 you step right to the flag, then jump back over hole C. Dying after it respawns you at the
+  flag and resets floors 2–3 (box back at 6, plates, F, I, H, switch 9 undone; A stays at 4; the clock keeps running).
+- **Reset spikes:** left of F on floor 3, and a small strip (24px) **left of D on floor 2**. On the way from the box to the
+  ladder you jump over the floor-2 strip; touch either one when stuck to go back to SAVE.
 
 ## Side view (numbers = sketch)
 
@@ -48,7 +50,7 @@ plate D is fast-forwarded in the demo.
  3F  ^^^ F ┃ ┆ 1 ┆ 2 ┆ 3 ┆ 4 ┆ 5:⑨ ┆
      ════╗══════[E⑧]═══════════════════════════════
          ║ ladder         🎈 box G
- 2F  ═ ⁞ ╩═══⑩[D⑦]═════[box ⑥]═══ C ═══ SAVE
+ 2F  ═ ⁞ ╩═^^═⑩[D⑦]════[box ⑥]═══ C ⚑SAVE
        ⁞ gap        B②              ║ ladder 5 (appears 5s)
  1F  ⑪███  [A①] → ③ → [A④]           ║████  portal ⑫
              ^^^^^^ spikes ^^^^^^
@@ -63,11 +65,12 @@ plate D is fast-forwarded in the demo.
    ride it to 4, jump to the ladder and climb.
 
 **Floor 2: the balloon box (PAST)**
-4. SAVE. Pick up the box at 6, drop it on plate D (7) and stand on it for **at least 10s**. Keep PAST off D while
-   you do this: Echo would be standing on PAST's copy of the box, which isn't there yet.
+4. Touch the SAVE flag, jump back over hole C. Pick up the box at 6, drop it on plate D (7) and stand on it for
+   **at least 10s**. Keep PAST off D while you do this: Echo would be standing on PAST's copy of the box, which isn't
+   there yet.
 5. Put PAST over D (only the bottom of the shaft, not E) and FUTURE over E and the tops of the lasers.
 6. Step off. The box floats up and D is empty in PRESENT, but PAST still shows the box on D for 10s, so **F stays
-   open for 10s**. Climb through F.
+   open for 10s**. Jump the spikes left of D and climb through F.
 
 **Floor 3: laser I and lasers H (FUTURE)**
 7. FUTURE sees the box reach E (8) after 2s instead of 4s, so laser I turns off 2s early and lasers H start.

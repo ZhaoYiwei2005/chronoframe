@@ -1404,8 +1404,9 @@ function drawCheckpoint(ctx: CanvasRenderingContext2D, level: LevelConfig, snaps
   const cp = level.checkpoint;
   if (!cp) return;
   const reached = snapshot.eventLog.some((e) => e.type === 'CHECKPOINT_REACHED' && e.entityId === cp.id);
-  const px = cp.spawn.x + 40;
-  const baseY = cp.spawn.y + 40;
+  // Flag sits in the checkpoint's touch area (it only saves when Echo touches it)
+  const px = cp.x + 6;
+  const baseY = cp.y + cp.h;
   ctx.save();
   ctx.strokeStyle = '#475569';
   ctx.lineWidth = 2;

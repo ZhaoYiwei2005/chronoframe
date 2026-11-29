@@ -23,6 +23,7 @@ const FUT_E: Pos = [270, 80];
 const FUT_LASERS: Pos = [270, 0];
 const PAST_D: Pos = [230, 300];
 const PAST_A: Pos = [290, 540];
+const PAST_SEC = -getTimelineOffset(level5, 'past');
 
 function win(mode: TimelineMode, [wx, wy]: Pos, focusedAt: number): WindowBounds {
   const cfg = level5.windows![mode]!;
@@ -156,11 +157,11 @@ function fullRoute(opts: { futureOverE?: boolean } = {}): { steps: Step[]; windo
     // ride onto A's FUTURE copy, wait near its front, then run-jump to the ladder block
     rideToFront(34), until((c) => futureCopyRight(c) >= 400),
     runJump(), mark('landedRight'), walk(477), climb(400), mark('ladderTop'),
-    walk(408), interact(), mark('picked'), walk(307), interact(), mark('dropped'), jumpUp(), mark('onBox'),
+    walk(516), mark('flag'), until((c) => Math.abs(c.snap.echo.vx) < 1), jumpTo(436), walk(408), interact(), mark('picked'), walk(307), interact(), mark('dropped'), jumpUp(), mark('onBox'),
     move('future', futureOverE ? FUT_E : PARK_FUTURE),
-    waitT((c) => (eventAt(c.snap, 'BOX_DROPPED') ?? 0) + 10.6), move('past', PAST_D),
-    waitT((c) => (eventAt(c.snap, 'BOX_DROPPED') ?? 0) + 11.0),
-    walk(157), climb(190), mark('topF'),
+    waitT((c) => (eventAt(c.snap, 'BOX_DROPPED') ?? 0) + PAST_SEC + 0.6), move('past', PAST_D),
+    waitT((c) => (eventAt(c.snap, 'BOX_DROPPED') ?? 0) + PAST_SEC + 1.0),
+    walk(264), jumpTo(185), walk(157), climb(190), mark('topF'),
     until((c) => !evaluateWorld(level5, c.snap.worldTime, c.snap.eventLog).plateLasers[0].lethal),
     walk(217), move('future', FUT_LASERS), walk(222),
     // safe bays come from the snapshot's random laserSequence (FUTURE shows them 2s early)
@@ -258,18 +259,21 @@ describe('Level 5: Balloon Lift', () => {
     const drop = eventAt(snap, 'BOX_DROPPED')!;
     // Floor 1: up ladder 5 before it crumbles (5s after B)
     assert.ok(marks.ladderTop < B + 5, `ladder top ${marks.ladderTop - B}s after B`);
+    // SAVE only when Echo touches the flag, not on reaching floor 2
+    const saved = eventAt(snap, 'CHECKPOINT_REACHED', 'save')!;
+    assert.ok(saved > marks.ladderTop + 0.1, `saved ${saved - marks.ladderTop}s after the ladder top`);
     // Floor 2: box held on D >= 10s, laser I off 2s after release thanks to FUTURE
-    assert.ok(rel - drop >= 10, `held ${rel - drop}s`);
+    assert.ok(rel - drop >= PAST_SEC, `held ${rel - drop}s`);
     assert.ok(Math.abs(latch - rel - 2) < 0.05, `latched at rel+${latch - rel}`);
     // Return: through F before PAST's 10s run out
-    assert.ok(marks.throughF < rel + 10, `through F at rel+${marks.throughF - rel}`);
+    assert.ok(marks.throughF < rel + PAST_SEC, `through F at rel+${marks.throughF - rel}`);
     for (const id of ['l5-tut-1', 'l5-tut-2', 'l5-tut-3', 'l5-tut-4', 'l5-tut-5', 'l5-tut-6', 'l5-tut-7', 'l5-tut-8', 'l5-tut-9']) {
       assert.ok(res.tutorials.has(id), `tutorial ${id} never shown`);
     }
     console.log(
       `  L5 route: ladder +${(marks.ladderTop - B).toFixed(2)}s of 5, hold ${(rel - drop).toFixed(2)}s, ` +
         `latch rel+${(latch - rel).toFixed(2)}, switch 9 rel+${(marks.switch9 - rel).toFixed(2)}, ` +
-        `through F rel+${(marks.throughF - rel).toFixed(2)} of 10, cleared rel+${(snap.worldTime - rel).toFixed(2)}`
+        `through F rel+${(marks.throughF - rel).toFixed(2)} of ${PAST_SEC}, cleared rel+${(snap.worldTime - rel).toFixed(2)}`
     );
   });
 
@@ -317,7 +321,7 @@ describe('Level 5: Balloon Lift', () => {
       const windows: Windows = { present: win('present', [0, 0], 100) };
       if (pastAt) windows.past = win('past', pastAt, 150);
       const worlds = {
-        past: evaluateWorld(level5, t - 10, events),
+        past: evaluateWorld(level5, t - PAST_SEC, events),
         present: evaluateWorld(level5, t, events),
         future: evaluateWorld(level5, t + 2, events),
       };
@@ -383,23 +387,24 @@ describe('Level 5: Balloon Lift', () => {
     assert.equal(at(24).worlds.present.movingPlatforms[0].x, 310);
     assert.equal(at(28).worlds.present.movingPlatforms[0].x, 155);
     // 10s back in PAST, A is still at the far side
-    assert.equal(evaluateWorld(level5, 28 - 10, events).movingPlatforms[0].x, 310);
+    assert.equal(evaluateWorld(level5, 28 - PAST_SEC, events).movingPlatforms[0].x, 310);
   });
 
-  test('dying after SAVE respawns there: box and floor 2-3 reset, A stays across, clock keeps going', () => {
+  test('dying after SAVE (spikes left of D) respawns at the flag: box and floor 2-3 reset, A stays across', () => {
     const steps: Step[] = [
       waitT(0.3), walk(118), jumpTo(195), jumpUp(),
       rideToFront(34), until((c) => futureCopyRight(c) >= 400),
-      runJump(), walk(477), climb(400), walk(408), interact(), mark('picked'),
-      // carry the box, drop down the gap to 11 and jump into the pit spikes
-      walk(57), until((c) => c.snap.echo.grounded && c.snap.echo.y + 40 === 610), walk(150),
+      runJump(), walk(477), climb(400), walk(516), until((c) => Math.abs(c.snap.echo.vx) < 1), jumpTo(436), walk(408), interact(), mark('picked'),
+      // carry the box left into the spikes left of plate D (the floor-2 reset)
+      (c) => (c.snap.echo.dead ? { done: true } : { input: { left: true }, done: false }),
     ];
     const res = run(steps, () => ({
       present: win('present', [0, 0], 100),
       past: win('past', PARK_PAST, 150),
       future: win('future', FUT_PIT, 200),
     }), { maxSec: 30, stopOnDeath: false });
-    assert.equal(res.deaths.length >= 1, true, 'Echo should have died in the pit');
+    assert.equal(res.deaths.length >= 1, true, 'Echo should have died on the spikes left of D');
+    assert.ok(res.deaths[0].x > 200 && res.deaths[0].x < 260 && res.deaths[0].y < 400, `died at ${JSON.stringify(res.deaths[0])}`);
     // keep stepping until respawned
     const snap = res.snap;
     assert.equal(snap.echo.dead, false);
@@ -412,6 +417,26 @@ describe('Level 5: Balloon Lift', () => {
     assert.ok(snap.worldTime > res.deaths[0].t, 'clock keeps running');
     assert.equal(evaluateWorld(level5, snap.worldTime, snap.eventLog).box?.state, 'pedestal');
     assert.equal(evaluateWorld(level5, snap.worldTime, snap.eventLog).movingPlatforms[0].x, 310);
+  });
+
+  test('SAVE needs the flag: reaching floor 2 without touching it and dying restarts the level', () => {
+    const steps: Step[] = [
+      waitT(0.3), walk(118), jumpTo(195), jumpUp(),
+      rideToFront(34), until((c) => futureCopyRight(c) >= 400),
+      runJump(), walk(477), climb(400), mark('ladderTop'),
+      // skip the flag: walk straight left into the spikes left of D
+      (c) => (c.snap.echo.dead ? { done: true } : { input: { left: true }, done: false }),
+    ];
+    const res = run(steps, () => ({
+      present: win('present', [0, 0], 100),
+      past: win('past', PARK_PAST, 150),
+      future: win('future', FUT_PIT, 200),
+    }), { maxSec: 20, stopOnDeath: false });
+    assert.ok(res.marks.ladderTop !== undefined, 'reached floor 2');
+    assert.equal(res.deaths.length >= 1, true);
+    assert.equal(res.snap.eventLog.length, 0, 'full restart: no events survive');
+    assert.equal(res.snap.echo.x, level5.spawn.x);
+    assert.ok(res.snap.worldTime < 15, 'clock restarted from 0');
   });
 
   test('a closed hatch blocks the ladder: no climbing through F without the box on D', () => {
