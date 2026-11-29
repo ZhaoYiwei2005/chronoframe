@@ -15,6 +15,14 @@ import type { EvaluatedLaser, EvaluatedLaserSequence, EvaluatedQuantumHazard } f
 type ArtKey = 'ruins-sky' | 'ledge' | 'bridge' | 'echo' | 'emitter' | 'portal' | 'quantum-shot-holo' | 'quantum-shot-real' | 'quantum-impact-holo' | 'quantum-impact-real';
 
 const ART_KEYS: readonly ArtKey[] = ['ruins-sky', 'ledge', 'bridge', 'echo', 'emitter', 'portal', 'quantum-shot-holo', 'quantum-shot-real', 'quantum-impact-holo', 'quantum-impact-real'];
+
+/** echo.png (87x102, one mid-stride frame): boot anchor, where the legs start below the cloak, and the hip. */
+const ECHO_ANCHOR_X = 64;
+const ECHO_ANCHOR_Y = 97;
+const ECHO_LEG_TOP = 76;
+const ECHO_HIP_X = 60;
+/** World px Echo travels per step (half a walk cycle). */
+const ECHO_STEP_PX = 13;
 const ART_SETTLE_TIMEOUT_MS = 4000;
 
 interface ArtEntry {
@@ -528,14 +536,16 @@ export function createFragmentsSkin(): RenderSkin {
       return true;
     },
 
-    drawEcho(ctx, echo: EchoState, worldTime) {
+    drawEcho(ctx, echo: EchoState, _worldTime) {
       const sprite = art('echo');
       if (!sprite) return false;
       const scale = 40 / 90;
       const footX = echo.x + ECHO_WIDTH / 2;
       const footY = echo.y + ECHO_HEIGHT;
       const isMoving = Math.abs(echo.vx) > 10 && echo.grounded;
-      const bob = isMoving ? Math.abs(Math.cos(worldTime * 16)) * -1.5 : 0;
+      // Walk cycle driven by distance travelled, so each step matches the ground covered.
+      const stepPhase = (echo.x / ECHO_STEP_PX) * Math.PI;
+      const bob = isMoving ? -1.4 * Math.abs(Math.sin(stepPhase)) : 0;
 
       if (echo.grounded) {
         ctx.fillStyle = 'rgba(17, 19, 25, 0.35)';
@@ -547,7 +557,33 @@ export function createFragmentsSkin(): RenderSkin {
       // Mirror about the boot anchor so the hitbox never shifts with facing.
       ctx.translate(footX, footY + bob);
       if (echo.facing < 0) ctx.scale(-1, 1);
-      ctx.drawImage(sprite, -64 * scale, -97 * scale, sprite.naturalWidth * scale, sprite.naturalHeight * scale);
+      const w = sprite.naturalWidth;
+      const h = sprite.naturalHeight;
+      const left = -ECHO_ANCHOR_X * scale;
+      const top = -ECHO_ANCHOR_Y * scale;
+      if (!isMoving || h <= ECHO_LEG_TOP) {
+        ctx.drawImage(sprite, left, top, w * scale, h * scale);
+        return true;
+      }
+
+      // The art is a single mid-stride frame: draw the body as is, then swing the legs strip
+      // about the hip (back leg and front leg trade places each step) for a walk cycle.
+      ctx.drawImage(sprite, 0, 0, w, ECHO_LEG_TOP, left, top, w * scale, ECHO_LEG_TOP * scale);
+      const c = Math.cos(stepPhase);
+      const swing = (c >= 0 ? 1 : -1) * Math.max(0.35, Math.abs(c));
+      ctx.translate((ECHO_HIP_X - ECHO_ANCHOR_X) * scale, 0);
+      ctx.scale(swing, 1);
+      ctx.drawImage(
+        sprite,
+        0,
+        ECHO_LEG_TOP,
+        w,
+        h - ECHO_LEG_TOP,
+        -ECHO_HIP_X * scale,
+        (ECHO_LEG_TOP - ECHO_ANCHOR_Y) * scale,
+        w * scale,
+        (h - ECHO_LEG_TOP) * scale
+      );
       return true;
     },
   };
