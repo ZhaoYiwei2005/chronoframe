@@ -72,7 +72,8 @@ export interface EvaluatedLaserSlot {
 
 export interface EvaluatedLaserSequence {
   id: string;
-  phase: 'initial-lock' | 'move' | 'hold' | 'exit-open';
+  /** 'idle': waiting for its start plate (all on). 'off': switched off for good. */
+  phase: 'initial-lock' | 'move' | 'hold' | 'exit-open' | 'idle' | 'off';
   round: number;
   totalRounds: number;
   phaseRemainingSec: number;
@@ -92,6 +93,27 @@ export interface EvaluatedQuantumHazard extends Rect {
   progress: number;
 }
 
+export interface EvaluatedBox extends Rect {
+  id: string;
+  state: 'pedestal' | 'carried' | 'onPlate' | 'rising' | 'docked';
+  /** Top surface Echo can stand on (pedestal or sitting on its plate). */
+  solid: boolean;
+}
+
+export interface EvaluatedPlate extends Rect {
+  id: string;
+  pressed: boolean;
+}
+
+export interface EvaluatedPlateLaser {
+  id: string;
+  x: number;
+  y: number;
+  height: number;
+  lethal: boolean;
+  color?: string;
+}
+
 export interface EvaluatedWorld {
   localT: number;
   platforms: Array<Rect & { id: string }>;
@@ -103,6 +125,9 @@ export interface EvaluatedWorld {
   movingPlatforms: EvaluatedMovingPlatform[];
   laserSequences: EvaluatedLaserSequence[];
   quantumHazards: EvaluatedQuantumHazard[];
+  box: EvaluatedBox | null;
+  plates: EvaluatedPlate[];
+  plateLasers: EvaluatedPlateLaser[];
 }
 
 function findLatestEvent(
@@ -336,6 +361,30 @@ export function evaluateWorld(
 
   const isFutureView = options.isFutureView === true;
   const presentTime = options.worldTime ?? localT;
+  const box = evaluateBox(level, localT, eventLog);
+  const plates: EvaluatedPlate[] = (level.pressurePlates ?? []).map((plate) => ({
+    id: plate.id,
+    x: plate.x,
+    y: plate.y,
+    w: plate.w,
+    h: plate.h,
+    pressed:
+      box !== null &&
+      box.state === plate.pressedWhenBox &&
+      box.x < plate.x + plate.w &&
+      box.x + box.w > plate.x,
+  }));
+  const plateLasers: EvaluatedPlateLaser[] = (level.plateLasers ?? []).map((laser) => {
+    const latch = findLatestEvent(eventLog, 'PLATE_LATCHED', laser.offOnPlate);
+    return {
+      id: laser.id,
+      x: laser.x,
+      y: laser.y,
+      height: laser.height,
+      color: laser.color,
+      lethal: !(latch && localT >= latch.at),
+    };
+  });
 
   return {
     localT,
@@ -345,17 +394,51 @@ export function evaluateWorld(
     levers,
     gates,
     lasers,
-    movingPlatforms: evaluateMovingPlatforms(level, localT),
-    laserSequences: evaluateLaserSequences(level, localT, options.laserSequence ?? [1, 2, 3, 4]),
+    movingPlatforms: evaluateMovingPlatforms(level, localT, eventLog),
+    laserSequences: evaluateLaserSequences(level, localT, options.laserSequence ?? [1, 2, 3, 4], eventLog),
     quantumHazards: evaluateQuantumHazards(level, localT, eventLog, isFutureView, presentTime),
+    box,
+    plates,
+    plateLasers,
   };
+}
+
+/** Balloon box: pedestal -> carried by Echo -> on its plate -> floats up -> docked at the ceiling. */
+function evaluateBox(level: LevelConfig, localT: number, eventLog: WorldEvent[]): EvaluatedBox | null {
+  const cfg = level.balloonBox;
+  if (!cfg) return null;
+  const base = { id: cfg.id, w: cfg.size, h: cfg.size };
+  const picked = findLatestEvent(eventLog, 'BOX_PICKED', cfg.id);
+  if (!picked || localT < picked.at) {
+    return { ...base, x: cfg.x, y: cfg.y, state: 'pedestal', solid: true };
+  }
+  const dropped = findLatestEvent(eventLog, 'BOX_DROPPED', cfg.id);
+  if (!dropped || dropped.at < picked.at || localT < dropped.at) {
+    return { ...base, x: cfg.x, y: cfg.y, state: 'carried', solid: false };
+  }
+  const plate = level.pressurePlates?.find((p) => p.id === cfg.dropPlateId);
+  const plateX = plate ? plate.x + plate.w / 2 - cfg.size / 2 : cfg.x;
+  const plateY = plate ? plate.y + plate.h - cfg.size : cfg.y;
+  const released = findLatestEvent(eventLog, 'BOX_RELEASED', cfg.id);
+  if (!released || released.at < dropped.at || localT < released.at) {
+    return { ...base, x: plateX, y: plateY, state: 'onPlate', solid: true };
+  }
+  const y = plateY - cfg.riseSpeed * (localT - released.at);
+  if (y <= cfg.dockY) {
+    return { ...base, x: plateX, y: cfg.dockY, state: 'docked', solid: false };
+  }
+  return { ...base, x: plateX, y, state: 'rising', solid: false };
 }
 
 function evaluateMovingPlatforms(
   level: LevelConfig,
-  localT: number
+  localT: number,
+  eventLog: WorldEvent[] = []
 ): EvaluatedMovingPlatform[] {
   return (level.movingPlatforms ?? []).map((mp) => {
+    if (mp.mode === 'oneway' && (mp.startOnSwitch || mp.returnOnSwitch)) {
+      return evaluateSwitchedPlatform(mp, localT, eventLog);
+    }
     if (mp.mode === 'oneway') {
       const departAt = mp.departAt ?? 0;
       const dist = Math.hypot(mp.x2 - mp.x1, mp.y2 - mp.y1);
@@ -433,10 +516,58 @@ function evaluateMovingPlatforms(
   });
 }
 
+/** One-way platform that departs when a switch is hit and may be sent back by another switch. */
+function evaluateSwitchedPlatform(
+  mp: NonNullable<LevelConfig['movingPlatforms']>[number],
+  localT: number,
+  eventLog: WorldEvent[]
+): EvaluatedMovingPlatform {
+  const base = { id: mp.id, w: mp.w, h: mp.h, x1: mp.x1, y1: mp.y1, x2: mp.x2, y2: mp.y2 };
+  const dist = Math.hypot(mp.x2 - mp.x1, mp.y2 - mp.y1);
+  const speed = mp.speed && mp.speed > 0 ? mp.speed : 40;
+  const startEvt = mp.startOnSwitch
+    ? findLatestEvent(eventLog, 'SWITCH_HIT', mp.startOnSwitch)
+    : undefined;
+  const departAt = mp.startOnSwitch ? (startEvt ? startEvt.at : null) : mp.departAt ?? 0;
+
+  const forwardProgress = (t: number): number => {
+    if (departAt === null || t <= departAt || dist <= 0) return 0;
+    return Math.min(1, ((t - departAt) * speed) / dist);
+  };
+
+  const returnEvt = mp.returnOnSwitch
+    ? findLatestEvent(eventLog, 'SWITCH_HIT', mp.returnOnSwitch)
+    : undefined;
+  if (returnEvt && localT >= returnEvt.at) {
+    const p0 = forwardProgress(returnEvt.at);
+    const backSpeed = mp.returnSpeed && mp.returnSpeed > 0 ? mp.returnSpeed : speed;
+    const backDist = p0 * dist;
+    const back = backDist > 0 ? Math.min(1, ((localT - returnEvt.at) * backSpeed) / backDist) : 1;
+    const p = p0 * (1 - back);
+    return {
+      ...base,
+      x: mp.x1 + (mp.x2 - mp.x1) * p,
+      y: mp.y1 + (mp.y2 - mp.y1) * p,
+      state: back >= 1 ? 'docked' : 'moving',
+      timeUntilDepart: null,
+    };
+  }
+
+  const p = forwardProgress(localT);
+  return {
+    ...base,
+    x: mp.x1 + (mp.x2 - mp.x1) * p,
+    y: mp.y1 + (mp.y2 - mp.y1) * p,
+    state: p <= 0 ? 'docked' : p >= 1 ? 'arrived' : 'moving',
+    timeUntilDepart: null,
+  };
+}
+
 function evaluateLaserSequences(
   level: LevelConfig,
   localT: number,
-  sequence: number[]
+  sequence: number[],
+  eventLog: WorldEvent[] = []
 ): EvaluatedLaserSequence[] {
   return (level.laserSequences ?? []).map((seq) => {
     const totalRounds = Math.max(1, seq.rounds);
@@ -445,6 +576,8 @@ function evaluateLaserSequences(
     const middleEnd = Math.max(middleStart, exitSlot - 1);
     const middleCount = Math.max(1, middleEnd - middleStart + 1);
     const cycleLen = seq.moveSec + seq.holdSec;
+    const firstMove = seq.firstMoveSec ?? seq.moveSec;
+    const firstCycle = firstMove + seq.holdSec;
 
     let phase: EvaluatedLaserSequence['phase'] = 'initial-lock';
     let round = 1;
@@ -452,21 +585,38 @@ function evaluateLaserSequences(
     let safeSlotIndex: number | null = null;
     const activeFlags: boolean[] = Array(seq.slotCount).fill(true);
 
-    if (localT < seq.initialLockSec) {
+    // Event-driven banks: wait for the start plate, and switch off for good on the off switch.
+    const offEvt = seq.offOnSwitch ? findLatestEvent(eventLog, 'SWITCH_HIT', seq.offOnSwitch) : undefined;
+    const startEvt = seq.startOnPlate
+      ? findLatestEvent(eventLog, 'PLATE_LATCHED', seq.startOnPlate)
+      : undefined;
+    const seqT = seq.startOnPlate ? (startEvt ? localT - startEvt.at : null) : localT;
+
+    if (offEvt && localT >= offEvt.at) {
+      phase = 'off';
+      activeFlags.fill(false);
+    } else if (seqT === null || seqT < 0) {
+      phase = 'idle';
+    } else if (seqT < seq.initialLockSec) {
       phase = 'initial-lock';
       round = 1;
-      phaseRemainingSec = Math.max(0, seq.initialLockSec - localT);
+      phaseRemainingSec = Math.max(0, seq.initialLockSec - seqT);
     } else {
-      const tAfterInit = localT - seq.initialLockSec;
-      const roundIdx = Math.floor(tAfterInit / cycleLen);
+      const tAfterInit = seqT - seq.initialLockSec;
+      const roundIdx =
+        tAfterInit < firstCycle ? 0 : 1 + Math.floor((tAfterInit - firstCycle) / cycleLen);
+      const roundStart = roundIdx === 0 ? 0 : firstCycle + (roundIdx - 1) * cycleLen;
+      const moveLen = roundIdx === 0 ? firstMove : seq.moveSec;
 
       if (roundIdx >= totalRounds - 1) {
         round = totalRounds;
-        const tFinal = tAfterInit - (totalRounds - 1) * cycleLen;
+        const finalStart = totalRounds <= 1 ? 0 : firstCycle + (totalRounds - 2) * cycleLen;
+        const tFinal = tAfterInit - finalStart;
+        const finalMove = totalRounds <= 1 ? firstMove : seq.moveSec;
         safeSlotIndex = exitSlot;
-        if (tFinal < seq.moveSec) {
+        if (tFinal < finalMove) {
           phase = 'move';
-          phaseRemainingSec = Math.max(0, seq.moveSec - tFinal);
+          phaseRemainingSec = Math.max(0, finalMove - tFinal);
           // Laser 1 stays locked; middle 3 + Exit 5 open so Echo can exit
           for (let i = 0; i < seq.slotCount; i++) {
             activeFlags[i] = i < middleStart;
@@ -480,14 +630,15 @@ function evaluateLaserSequences(
         }
       } else {
         round = roundIdx + 1;
-        const inCycle = tAfterInit - roundIdx * cycleLen;
+        const inCycle = tAfterInit - roundStart;
+        const thisCycleLen = moveLen + seq.holdSec;
         const fallbackSafe = middleStart + (roundIdx % middleCount);
         const rawSafe = sequence[roundIdx] ?? fallbackSafe;
         const safe = Math.max(middleStart, Math.min(middleEnd, rawSafe));
 
-        if (inCycle < seq.moveSec) {
+        if (inCycle < moveLen) {
           phase = 'move';
-          phaseRemainingSec = Math.max(0, seq.moveSec - inCycle);
+          phaseRemainingSec = Math.max(0, moveLen - inCycle);
           safeSlotIndex = null;
           // Round 1 opens Laser 1 + middle 3 so Echo can enter; Rounds 2..3 keep Laser 1 & Laser 5 locked
           const moveStartSlot = roundIdx === 0 ? 0 : middleStart;
@@ -496,7 +647,7 @@ function evaluateLaserSequences(
           }
         } else {
           phase = 'hold';
-          phaseRemainingSec = Math.max(0, cycleLen - inCycle);
+          phaseRemainingSec = Math.max(0, thisCycleLen - inCycle);
           safeSlotIndex = safe;
           // Lasers 1 & 5 stay ON, plus 2 of the middle 3 ON -> 4 ON, 1 middle slot OFF
           for (let i = 0; i < seq.slotCount; i++) {

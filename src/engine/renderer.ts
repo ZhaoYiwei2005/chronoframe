@@ -14,7 +14,8 @@ import {
   TimelineMode,
 } from '../shared/types';
 import { EchoState, WindowBounds, WorldSnapshot } from '../shared/protocol';
-import { getOverlapRect } from '../sync/overlap';
+import { getOverlapRect, resolveTimelineAt } from '../sync/overlap';
+import { ladderTimeLeft, MechanismState, resolveMechanisms } from './mechanisms';
 import { ECHO_HEIGHT, ECHO_WIDTH, getWindowPalette, TimelinePalette } from './constants';
 import {
   EvaluatedBridge,
@@ -26,6 +27,7 @@ import {
   EvaluatedQuantumHazard,
   EvaluatedWorld,
   evaluateWorld,
+  EvaluatedBox,
 } from './timeline';
 
 function drawPillBadge(
@@ -896,6 +898,10 @@ function drawLaserSequences(
         label,
         mode === 'future' ? '#7c3aed' : '#059669'
       );
+    } else if (seq.phase === 'idle') {
+      drawPillBadge(ctx, bankCenterX, badgeBottomY, 'ALL ON · WAITING', '#e11d48');
+    } else if (seq.phase === 'off') {
+      drawPillBadge(ctx, bankCenterX, badgeBottomY, 'LASERS OFF', '#64748b');
     } else {
       drawPillBadge(
         ctx,
@@ -1144,6 +1150,345 @@ function drawTrainingDock(
   ctx.restore();
 }
 
+// ---------------------------------------------------------------- Level 5 mechanisms
+
+const MONO_FONT = 'ui-monospace, SFMono-Regular, Menlo, monospace';
+
+function drawLockIcon(ctx: CanvasRenderingContext2D, x: number, y: number, color: string): void {
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(x + 4, y, 3, Math.PI, 0);
+  ctx.stroke();
+  ctx.fillRect(x, y, 8, 6);
+  ctx.restore();
+}
+
+function hasMechanisms(level: LevelConfig): boolean {
+  return !!(
+    level.switches?.length ||
+    level.ladders?.length ||
+    level.pressurePlates?.length ||
+    level.hatches?.length ||
+    level.plateLasers?.length ||
+    level.balloonBox ||
+    level.checkpoint ||
+    level.portalOpenOnSwitch
+  );
+}
+
+function computeRenderMechanisms(
+  level: LevelConfig,
+  snapshot: WorldSnapshot,
+  allWindows: Partial<Record<TimelineMode, WindowBounds>> | undefined
+): MechanismState {
+  const worlds: Record<TimelineMode, EvaluatedWorld> = {
+    past: evaluateWorld(level, snapshot.worldTime + getTimelineOffset(level, 'past'), snapshot.eventLog),
+    present: evaluateWorld(level, snapshot.worldTime, snapshot.eventLog),
+    future: evaluateWorld(level, snapshot.worldTime + getTimelineOffset(level, 'future'), snapshot.eventLog),
+  };
+  const windows: Partial<Record<TimelineMode, WindowBounds>> = {};
+  for (const m of ['past', 'present', 'future'] as const) {
+    const b = allWindows?.[m];
+    if (b && isWindowEnabled(level, m)) windows[m] = b;
+  }
+  const ownerAt = (x: number, y: number): TimelineMode =>
+    resolveTimelineAt(snapshot.worldAnchor.x + x, snapshot.worldAnchor.y + y, windows);
+  return resolveMechanisms(level, snapshot.worldTime, snapshot.eventLog, worlds, ownerAt);
+}
+
+function drawHatches(
+  ctx: CanvasRenderingContext2D,
+  level: LevelConfig,
+  mech: MechanismState,
+  palette: TimelinePalette
+): void {
+  ctx.save();
+  for (const hatch of level.hatches ?? []) {
+    const color = hatch.color ?? palette.accent;
+    if (mech.hatchOpen[hatch.id]) {
+      // Flap swung up on its left hinge
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(hatch.x, hatch.y);
+      ctx.lineTo(hatch.x + 14, hatch.y - 22);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = palette.platformFill;
+      ctx.fillRect(hatch.x, hatch.y, hatch.w, hatch.h);
+      ctx.fillStyle = color;
+      ctx.fillRect(hatch.x, hatch.y, hatch.w, 4);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(hatch.x + 0.5, hatch.y + 0.5, hatch.w - 1, hatch.h - 1);
+    }
+    if (hatch.closeOnSwitch) drawLockIcon(ctx, hatch.x + hatch.w + 4, hatch.y - 12, color);
+  }
+  ctx.restore();
+}
+
+function drawLadders(
+  ctx: CanvasRenderingContext2D,
+  level: LevelConfig,
+  snapshot: WorldSnapshot,
+  mech: MechanismState,
+  mode: TimelineMode
+): void {
+  ctx.save();
+  const activeIds = new Set(mech.activeLadders.map((l) => l.id));
+  for (const ladder of level.ladders ?? []) {
+    const color = ladder.color ?? '#475569';
+    const active = activeIds.has(ladder.id);
+    const left = ladderTimeLeft(ladder, snapshot.worldTime, snapshot.eventLog);
+    if (!active) {
+      if (ladder.appearOnSwitch) {
+        // Ghost outline where the ladder will appear (or crumbled)
+        ctx.setLineDash([4, 5]);
+        ctx.strokeStyle = 'rgba(100, 116, 139, 0.35)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(ladder.x + 0.5, ladder.y + 0.5, ladder.w - 1, ladder.h - 1);
+        ctx.setLineDash([]);
+      }
+      continue;
+    }
+    const flicker = left !== null && left < 1 && Math.floor(snapshot.worldTime * 12) % 2 === 0;
+    ctx.globalAlpha = flicker ? 0.35 : 1;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(ladder.x + 2, ladder.y);
+    ctx.lineTo(ladder.x + 2, ladder.y + ladder.h);
+    ctx.moveTo(ladder.x + ladder.w - 2, ladder.y);
+    ctx.lineTo(ladder.x + ladder.w - 2, ladder.y + ladder.h);
+    ctx.stroke();
+    ctx.lineWidth = 2;
+    for (let y = ladder.y + 10; y < ladder.y + ladder.h; y += 16) {
+      ctx.beginPath();
+      ctx.moveTo(ladder.x + 2, y);
+      ctx.lineTo(ladder.x + ladder.w - 2, y);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    if (left !== null) {
+      drawLockIcon(ctx, ladder.x + ladder.w + 4, ladder.y + 20, color);
+      if (mode === 'present') {
+        drawPillBadge(ctx, ladder.x + ladder.w / 2, ladder.y - 6, `CRUMBLES ${left.toFixed(1)}s`, left < 1.5 ? '#e11d48' : color);
+      }
+    }
+  }
+  ctx.restore();
+}
+
+function drawSwitches(ctx: CanvasRenderingContext2D, level: LevelConfig, snapshot: WorldSnapshot): void {
+  ctx.save();
+  for (const sw of level.switches ?? []) {
+    const color = sw.color ?? '#475569';
+    const hit = snapshot.eventLog.some((e) => e.type === 'SWITCH_HIT' && e.entityId === sw.id);
+    if (sw.kind === 'jump') {
+      // Rod up to the underside of the floor above
+      const cx = sw.x + sw.w / 2;
+      let top = sw.y - 70;
+      for (const p of level.platforms) {
+        if (p.x <= cx && cx <= p.x + p.w && p.y + p.h <= sw.y) top = Math.max(top, p.y + p.h);
+      }
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, top);
+      ctx.lineTo(cx, sw.y);
+      ctx.stroke();
+    }
+    ctx.fillStyle = hit ? color : '#ffffff';
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(sw.x, sw.y, sw.w, sw.h, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = `bold 9px ${MONO_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = color;
+    const label = sw.kind === 'jump' ? (hit ? 'B ✓' : 'B ↑') : hit ? '9 ✓' : '9';
+    ctx.fillText(label, sw.x + sw.w / 2, sw.kind === 'jump' ? sw.y + sw.h + 9 : sw.y - 8);
+  }
+  ctx.restore();
+}
+
+function drawPlates(ctx: CanvasRenderingContext2D, level: LevelConfig, world: EvaluatedWorld): void {
+  ctx.save();
+  for (const cfg of level.pressurePlates ?? []) {
+    const plate = world.plates.find((p) => p.id === cfg.id);
+    const color = cfg.color ?? '#475569';
+    ctx.globalAlpha = plate?.pressed ? 1 : 0.45;
+    if (plate?.pressed) {
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 10;
+    }
+    ctx.fillStyle = color;
+    ctx.fillRect(cfg.x, cfg.y, cfg.w, cfg.h);
+    ctx.shadowBlur = 0;
+    ctx.globalAlpha = 1;
+    ctx.font = `bold 9px ${MONO_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = color;
+    const label = cfg.id === 'plate-d' ? 'D' : cfg.id === 'plate-e' ? 'E' : '';
+    if (label) ctx.fillText(label, cfg.x + cfg.w + 8, cfg.y + (cfg.pressedWhenBox === 'docked' ? 10 : -2));
+  }
+  ctx.restore();
+}
+
+function drawBalloonBox(ctx: CanvasRenderingContext2D, box: EvaluatedBox, x: number, y: number): void {
+  ctx.save();
+  const s = box.w;
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x + s / 2, y);
+  ctx.lineTo(x + s / 2, y - 16);
+  ctx.stroke();
+  ctx.fillStyle = '#ef4444';
+  ctx.strokeStyle = '#b91c1c';
+  ctx.beginPath();
+  ctx.ellipse(x + s / 2, y - 33, 13, 17, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+  ctx.beginPath();
+  ctx.ellipse(x + s / 2 - 5, y - 40, 3, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#a16e3e';
+  ctx.strokeStyle = '#78502a';
+  ctx.beginPath();
+  ctx.roundRect(x, y, s, s, 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x + 3, y + 3);
+  ctx.lineTo(x + s - 3, y + s - 3);
+  ctx.moveTo(x + s - 3, y + 3);
+  ctx.lineTo(x + 3, y + s - 3);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawPlateLasers(ctx: CanvasRenderingContext2D, lasers: EvaluatedWorld['plateLasers']): void {
+  ctx.save();
+  for (const laser of lasers) {
+    const color = laser.color ?? '#e11d48';
+    ctx.fillStyle = color;
+    ctx.fillRect(laser.x - 7, laser.y, 14, 8);
+    if (laser.lethal) {
+      ctx.globalAlpha = 0.25;
+      ctx.fillRect(laser.x - 5, laser.y + 8, 10, laser.height - 8);
+      ctx.globalAlpha = 1;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = '#eff6ff';
+      ctx.fillRect(laser.x - 1.5, laser.y + 8, 3, laser.height - 8);
+      ctx.shadowBlur = 0;
+    }
+    ctx.font = `bold 9px ${MONO_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = color;
+    ctx.fillText(laser.lethal ? 'I' : 'I OFF', laser.x + 14, laser.y + 18);
+  }
+  ctx.restore();
+}
+
+function drawCheckpoint(ctx: CanvasRenderingContext2D, level: LevelConfig, snapshot: WorldSnapshot): void {
+  const cp = level.checkpoint;
+  if (!cp) return;
+  const reached = snapshot.eventLog.some((e) => e.type === 'CHECKPOINT_REACHED' && e.entityId === cp.id);
+  const px = cp.spawn.x + 40;
+  const baseY = cp.spawn.y + 40;
+  ctx.save();
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(px, baseY);
+  ctx.lineTo(px, baseY - 34);
+  ctx.stroke();
+  ctx.fillStyle = reached ? '#16a34a' : '#94a3b8';
+  ctx.beginPath();
+  ctx.moveTo(px, baseY - 34);
+  ctx.lineTo(px + 18, baseY - 28);
+  ctx.lineTo(px, baseY - 22);
+  ctx.closePath();
+  ctx.fill();
+  ctx.font = `bold 9px ${MONO_FONT}`;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = reached ? '#15803d' : '#64748b';
+  ctx.fillText('SAVE', px + 22, baseY - 26);
+  ctx.restore();
+}
+
+function drawMechanismHints(
+  ctx: CanvasRenderingContext2D,
+  level: LevelConfig,
+  snapshot: WorldSnapshot,
+  world: EvaluatedWorld,
+  mech: MechanismState
+): void {
+  const echo = snapshot.echo;
+  if (echo.dead || snapshot.levelCleared) return;
+  const cx = echo.x + ECHO_WIDTH / 2;
+  const feet = echo.y + ECHO_HEIGHT;
+  const box = world.box;
+  let hint: string | null = null;
+  if (box && box.state === 'pedestal' && Math.abs(cx - (box.x + box.w / 2)) < 26 && Math.abs(feet - (box.y + box.h)) < 30) {
+    hint = 'E: PICK UP';
+  } else if (box && box.state === 'carried') {
+    const plate = level.pressurePlates?.find((p) => p.id === level.balloonBox?.dropPlateId);
+    if (plate && cx >= plate.x - 8 && cx <= plate.x + plate.w + 8 && Math.abs(feet - (plate.y + plate.h)) < 2) {
+      hint = 'E: DROP ON D';
+    }
+  }
+  if (!hint) {
+    const ladder = mech.activeLadders.find(
+      (l) => cx >= l.x - 4 && cx <= l.x + l.w + 4 && Math.abs(feet - (l.y + l.h)) < 2
+    );
+    if (ladder) hint = 'HOLD ↑ TO CLIMB';
+  }
+  if (hint) drawPillBadge(ctx, cx, echo.y - 26 - (box?.state === 'carried' ? 46 : 0), hint, '#0f172a');
+
+  // Gate F held open only by PAST: show how long PAST keeps it open
+  for (const hatch of level.hatches ?? []) {
+    if (!hatch.openWhilePlate || !mech.hatchOpen[hatch.id]) continue;
+    const owner = mech.plateOwner[hatch.openWhilePlate];
+    if (owner !== 'past') continue;
+    const rel = [...snapshot.eventLog].reverse().find((e) => e.type === 'BOX_RELEASED');
+    if (!rel) continue;
+    const left = rel.at + Math.abs(getTimelineOffset(level, 'past')) - snapshot.worldTime;
+    if (left > 0) {
+      drawPillBadge(ctx, hatch.x + hatch.w / 2, hatch.y + hatch.h + 26, `F OPEN ${left.toFixed(1)}s (PAST)`, hatch.color ?? '#16a34a');
+    }
+  }
+}
+
+function drawLockedPortal(ctx: CanvasRenderingContext2D, portal: Rect, color: string): void {
+  ctx.save();
+  const cx = portal.x + portal.w / 2;
+  const cy = portal.y + portal.h / 2;
+  ctx.setLineDash([4, 4]);
+  ctx.strokeStyle = 'rgba(100, 116, 139, 0.6)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, portal.w / 2, portal.h / 2, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  drawLockIcon(ctx, cx - 4, cy, color);
+  ctx.font = `bold 9px ${MONO_FONT}`;
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.fillText('SYNC CORE · SWITCH 9', cx, portal.y - 10);
+  ctx.restore();
+}
+
 export function renderFrame(
   ctx: CanvasRenderingContext2D,
   mode: TimelineMode,
@@ -1201,6 +1546,22 @@ export function renderFrame(
   drawLasers(ctx, world.lasers, snapshot.worldTime, palette);
   drawLaserSequences(ctx, world.laserSequences, snapshot.worldTime, mode, palette);
   drawQuantumHazards(ctx, world.quantumHazards);
+  const mech = hasMechanisms(level) ? computeRenderMechanisms(level, snapshot, allWindows) : null;
+  if (mech) {
+    drawPlateLasers(ctx, world.plateLasers);
+    drawLadders(ctx, level, snapshot, mech, mode);
+    drawHatches(ctx, level, mech, palette);
+    drawSwitches(ctx, level, snapshot);
+    drawPlates(ctx, level, world);
+    drawCheckpoint(ctx, level, snapshot);
+    if (world.box && world.box.state !== 'carried') drawBalloonBox(ctx, world.box, world.box.x, world.box.y);
+    // Colour tag on laser banks switched off by a switch (matches that switch)
+    for (const seq of level.laserSequences ?? []) {
+      if (!seq.color) continue;
+      ctx.fillStyle = seq.color;
+      ctx.fillRect(seq.x - 4, seq.y - 3, seq.slotWidth * seq.slotCount + 8, 3);
+    }
+  }
   if (mode === 'present' && level.id === 'level-4') {
     ctx.save();
     ctx.font = 'bold 11px ui-monospace, SFMono-Regular, Menlo, monospace';
@@ -1215,15 +1576,23 @@ export function renderFrame(
     ctx.restore();
   }
 
-  drawPortal(
-    ctx,
-    level.portal,
-    snapshot.worldTime,
-    level.portalExpireSec,
-    level.worldWidth,
-    mode
-  );
+  if (mech && !mech.portalOpen) {
+    drawLockedPortal(ctx, level.portal, level.switches?.find((sw) => sw.id === level.portalOpenOnSwitch)?.color ?? '#64748b');
+  } else {
+    drawPortal(
+      ctx,
+      level.portal,
+      snapshot.worldTime,
+      level.portalExpireSec,
+      level.worldWidth,
+      mode
+    );
+  }
   drawEcho(ctx, snapshot.echo, snapshot.worldTime);
+  if (mech && world.box?.state === 'carried' && !snapshot.echo.dead) {
+    drawBalloonBox(ctx, world.box, snapshot.echo.x + 1, snapshot.echo.y - 25);
+  }
+  if (mech && mode === 'present') drawMechanismHints(ctx, level, snapshot, world, mech);
 
   ctx.restore();
 

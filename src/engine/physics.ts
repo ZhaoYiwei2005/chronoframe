@@ -18,6 +18,7 @@ import { InputState, WindowBounds, WorldSnapshot } from '../shared/protocol';
 import { resolveTimelineAt } from '../sync/overlap';
 import { ECHO_HEIGHT, ECHO_WIDTH, PHYSICS } from './constants';
 import { EvaluatedWorld, evaluateWorld, findObservableQuantumPair } from './timeline';
+import { findEvent, resolveMechanisms } from './mechanisms';
 
 export interface PhysicsTransientState {
   coyoteTimer: number;
@@ -32,6 +33,9 @@ export interface PhysicsTransientState {
   boardingHoldElapsedSec: number;
   justRespawned: boolean;
   reachedMidPad: boolean;
+  prevInteractInput: boolean;
+  /** Ladder Echo is currently climbing / hanging on (null when not on a ladder). */
+  onLadderId: string | null;
 }
 
 export function createPhysicsState(): PhysicsTransientState {
@@ -48,6 +52,8 @@ export function createPhysicsState(): PhysicsTransientState {
     boardingHoldElapsedSec: 0,
     justRespawned: false,
     reachedMidPad: false,
+    prevInteractInput: false,
+    onLadderId: null,
   };
 }
 
@@ -227,6 +233,7 @@ function resetTransientState(
   state.boardingHoldElapsedSec = 0;
   state.justRespawned = options.justRespawned;
   state.reachedMidPad = false;
+  state.onLadderId = null;
 }
 
 function isTimelineOverRect(
@@ -265,6 +272,26 @@ function resolveActiveTutorialId(
 
   if (snapshot.levelCleared && byTrigger.has('LEVEL_COMPLETE')) {
     return byTrigger.get('LEVEL_COMPLETE')!;
+  }
+
+  if (level.balloonBox) {
+    const has = (type: WorldEvent['type'], id?: string) =>
+      snapshot.eventLog.some((e) => e.type === type && (id === undefined || e.entityId === id));
+    const ordered: Array<[TutorialTrigger, boolean]> = [
+      ['PORTAL_OPENED', !!level.portalOpenOnSwitch && has('SWITCH_HIT', level.portalOpenOnSwitch)],
+      ['PLATE_LATCHED', has('PLATE_LATCHED')],
+      ['BOX_RELEASED', has('BOX_RELEASED')],
+      ['BOX_ON_PLATE', has('BOX_DROPPED')],
+      ['BOX_PICKED', has('BOX_PICKED')],
+      ['CHECKPOINT_REACHED', has('CHECKPOINT_REACHED')],
+      [
+        'LADDER_APPEARED',
+        (level.ladders ?? []).some((l) => !!l.appearOnSwitch && has('SWITCH_HIT', l.appearOnSwitch)),
+      ],
+    ];
+    for (const [trigger, reached] of ordered) {
+      if (reached && byTrigger.has(trigger)) return byTrigger.get(trigger)!;
+    }
   }
 
   const boardingPlatform = level.movingPlatforms?.find(platform => platform.waitForBoardingIn);
@@ -524,6 +551,30 @@ function findSupportingMovingPlatform(
   return best;
 }
 
+/** Balloon box top surface, read in whichever timeline owns Echo's feet (objects have copies). */
+function findSupportingBox(
+  worlds: Record<TimelineMode, EvaluatedWorld>,
+  echoX: number,
+  prevBottom: number,
+  nextBottom: number,
+  worldAnchor: { x: number; y: number },
+  windows: Partial<Record<TimelineMode, WindowBounds>>,
+  resolveTimeline: typeof resolveTimelineAt
+): { owner: TimelineMode; topY: number } | null {
+  let best: { owner: TimelineMode; topY: number } | null = null;
+  for (const tl of ['past', 'present', 'future'] as const) {
+    const box = worlds[tl].box;
+    if (!box || !box.solid) continue;
+    if (echoX + ECHO_WIDTH <= box.x || echoX >= box.x + box.w) continue;
+    if (prevBottom > box.y + 8 || nextBottom < box.y) continue;
+    const owned = sampleXsForSpan(echoX, box).some(
+      (sx) => ownerAtWorldPoint(sx, box.y + 2, worldAnchor, windows, resolveTimeline) === tl
+    );
+    if (owned && (!best || box.y < best.topY)) best = { owner: tl, topY: box.y };
+  }
+  return best;
+}
+
 /** Inset (px) from Echo's edges when sampling for a cursed lens, so grazing a corner is forgiven. */
 const CURSED_LENS_INSET = 3;
 
@@ -609,6 +660,30 @@ function checkHazardHit(
     }
   }
 
+  // Plate-linked lasers (Level 5 laser I): lethal until their plate latches, per owning timeline
+  for (let i = 0; i < (level.plateLasers?.length ?? 0); i++) {
+    const laser = level.plateLasers![i];
+    const beamRect: Rect = {
+      x: laser.x - PHYSICS.LASER_BEAM_HALF_WIDTH,
+      y: laser.y,
+      w: PHYSICS.LASER_BEAM_HALF_WIDTH * 2,
+      h: laser.height,
+    };
+    if (!rectsOverlap(echoRect, beamRect)) continue;
+    if (
+      isEchoTouchingOwnerHazard(
+        echo,
+        beamRect,
+        worldAnchor,
+        effectiveWindows,
+        resolveTimeline,
+        (owner) => worlds[owner].plateLasers[i]?.lethal ?? true
+      )
+    ) {
+      return true;
+    }
+  }
+
   // Sequential 5-laser bays resolve across the full Echo body against each owning timeline
   for (let sIdx = 0; sIdx < worlds.present.laserSequences.length; sIdx++) {
     const presentSeq = worlds.present.laserSequences[sIdx];
@@ -680,8 +755,10 @@ function stepFixedTick(
 ): WorldSnapshot {
   const jumpPressed = input.jump && !state.prevJumpInput;
   const restartPressed = input.restart && !state.prevRestartInput;
+  const interactPressed = !!input.interact && !state.prevInteractInput;
   state.prevJumpInput = input.jump;
   state.prevRestartInput = input.restart;
+  state.prevInteractInput = !!input.interact;
 
   if (restartPressed) {
     resetTransientState(state, { keepBridgeCrumble: false, justRespawned: false });
@@ -711,6 +788,27 @@ function stepFixedTick(
     state.respawnTimer -= dt;
     if (state.respawnTimer <= 0) {
       resetTransientState(state, { keepBridgeCrumble: true, justRespawned: true });
+      const checkpoint = level.checkpoint;
+      if (checkpoint && findEvent(snapshot.eventLog, 'CHECKPOINT_REACHED', checkpoint.id)) {
+        // Respawn at the checkpoint: the clock keeps running, only listed events survive.
+        const fromCheckpoint: WorldSnapshot = {
+          ...snapshot,
+          worldTime: nextWorldTime,
+          echo: {
+            x: checkpoint.spawn.x,
+            y: checkpoint.spawn.y,
+            vx: 0,
+            vy: 0,
+            facing: -1,
+            grounded: false,
+            dead: false,
+          },
+          eventLog: snapshot.eventLog.filter((evt) => checkpoint.keepEntityIds.includes(evt.entityId)),
+          laserSequence: generateLaserSequence(level, rng),
+        };
+        fromCheckpoint.activeTutorialId = resolveActiveTutorialId(level, fromCheckpoint, state, effectiveWindows);
+        return fromCheckpoint;
+      }
       const respawned: WorldSnapshot = {
         ...snapshot,
         worldTime: 0,
@@ -774,6 +872,11 @@ function stepFixedTick(
   const laserSequence = snapshot.laserSequence ?? generateLaserSequence(level, rng);
   const prevWorlds = evaluateAllTimelines(level, snapshot.worldTime, eventLog, laserSequence);
   const worlds = evaluateAllTimelines(level, nextWorldTime, eventLog, laserSequence);
+  const ownerAt = (x: number, y: number) =>
+    ownerAtWorldPoint(x, y, snapshot.worldAnchor, effectiveWindows, resolveTimeline);
+  const mech = resolveMechanisms(level, nextWorldTime, eventLog, worlds, ownerAt);
+  const closedHatches: Rect[] = (level.hatches ?? []).filter((h) => !mech.hatchOpen[h.id]);
+  const jumpSwitches = (level.switches ?? []).filter((sw) => sw.kind === 'jump');
 
   // Track if Echo has seen a bridge crumble in Present
   if (worlds.present.bridges.some((b) => b.state === 'crumbled')) {
@@ -820,16 +923,41 @@ function stepFixedTick(
   const accel = echo.grounded ? PHYSICS.GROUND_ACCEL : PHYSICS.AIR_ACCEL;
   echo.vx = moveToward(echo.vx, targetVx, accel * dt);
 
-  // Jump (coyote + buffered)
-  if (state.jumpBufferTimer > 0 && state.coyoteTimer > 0) {
-    echo.vy = PHYSICS.JUMP_VELOCITY;
-    echo.grounded = false;
-    state.coyoteTimer = 0;
-    state.jumpBufferTimer = 0;
+  // Ladders: hold Up/W/Space while touching one to climb; release to hang; step sideways to let go
+  const echoCenterX = echo.x + ECHO_WIDTH / 2;
+  const feetY = echo.y + ECHO_HEIGHT;
+  const ladderHere = mech.activeLadders.find(
+    (l) =>
+      echoCenterX >= l.x - 4 &&
+      echoCenterX <= l.x + l.w + 4 &&
+      feetY >= l.y - 1 &&
+      feetY <= l.y + l.h + 1
+  );
+  if (state.onLadderId && ladderHere?.id !== state.onLadderId) state.onLadderId = null;
+  if (!state.onLadderId && ladderHere && input.jump) {
+    state.onLadderId = ladderHere.id;
+    echo.x = ladderHere.x + ladderHere.w / 2 - ECHO_WIDTH / 2;
+    echo.vx = 0;
   }
 
-  // Gravity
-  echo.vy = Math.min(PHYSICS.MAX_FALL_SPEED, echo.vy + PHYSICS.GRAVITY * dt);
+  if (state.onLadderId && ladderHere) {
+    state.jumpBufferTimer = 0;
+    state.coyoteTimer = 0;
+    echo.grounded = false;
+    echo.vy = input.jump ? -PHYSICS.CLIMB_SPEED : 0;
+    if (feetY + echo.vy * dt < ladderHere.y) echo.vy = (ladderHere.y - feetY) / dt;
+  } else {
+    // Jump (coyote + buffered)
+    if (state.jumpBufferTimer > 0 && state.coyoteTimer > 0) {
+      echo.vy = PHYSICS.JUMP_VELOCITY;
+      echo.grounded = false;
+      state.coyoteTimer = 0;
+      state.jumpBufferTimer = 0;
+    }
+
+    // Gravity
+    echo.vy = Math.min(PHYSICS.MAX_FALL_SPEED, echo.vy + PHYSICS.GRAVITY * dt);
+  }
 
   // --- Axis-separated AABB resolution: X first ---
   const stepX = carryDx + echo.vx * dt;
@@ -837,6 +965,8 @@ function stepFixedTick(
   const baseY = echo.y + carryDy;
   const xSolids: Rect[] = [
     ...level.platforms,
+    ...closedHatches,
+    ...jumpSwitches,
     ...collectSolidGatesForSpan(
       level,
       worlds,
@@ -872,6 +1002,8 @@ function stepFixedTick(
 
   const ySolids: Rect[] = [
     ...level.platforms,
+    ...closedHatches,
+    ...jumpSwitches,
     ...collectSolidGatesForSpan(
       level,
       worlds,
@@ -884,6 +1016,14 @@ function stepFixedTick(
   ];
 
   const boxY: Rect = { x: echo.x, y: nextY, w: ECHO_WIDTH, h: ECHO_HEIGHT };
+  // Jump switches fire when Echo's head hits them on the way up
+  if (echo.vy < 0) {
+    for (const sw of jumpSwitches) {
+      if (rectsOverlap(boxY, sw) && !findEvent(eventLog, 'SWITCH_HIT', sw.id)) {
+        eventLog.push({ type: 'SWITCH_HIT', entityId: sw.id, at: nextWorldTime });
+      }
+    }
+  }
   for (const solid of ySolids) {
     if (!rectsOverlap(boxY, solid)) continue;
     if (echo.vy >= 0) {
@@ -958,6 +1098,21 @@ function stepFixedTick(
       onMovingPlatform = true;
       onBoardingPlatform = level.movingPlatforms?.[moverSupport.index] === boardingPlatform
         && moverSupport.owner === boardingPlatform?.waitForBoardingIn;
+    } else if (level.balloonBox) {
+      const boxSupport = findSupportingBox(
+        worlds,
+        echo.x,
+        prevBottom,
+        nextBottom,
+        snapshot.worldAnchor,
+        effectiveWindows,
+        resolveTimeline
+      );
+      if (boxSupport && nextBottom >= boxSupport.topY) {
+        nextY = boxSupport.topY - ECHO_HEIGHT;
+        echo.vy = 0;
+        grounded = true;
+      }
     }
   }
 
@@ -1022,6 +1177,60 @@ function stepFixedTick(
     state.reachedMidPad = true;
   }
 
+  // Floor switches fire when Echo touches them
+  for (const sw of level.switches ?? []) {
+    if (sw.kind !== 'floor' || findEvent(eventLog, 'SWITCH_HIT', sw.id)) continue;
+    if (rectsOverlap(echoRect, { x: sw.x, y: sw.y - 4, w: sw.w, h: sw.h + 4 })) {
+      eventLog.push({ type: 'SWITCH_HIT', entityId: sw.id, at: nextWorldTime });
+    }
+  }
+
+  // Balloon box: E/F picks it up from its pedestal and drops it on its plate; it floats up
+  // as soon as Echo steps away from it sideways while it sits on the plate.
+  const boxCfg = level.balloonBox;
+  const presentBox = worlds.present.box;
+  if (boxCfg && presentBox) {
+    const near = (r: Rect, pad: number) =>
+      rectsOverlap(echoRect, { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 });
+    if (interactPressed && presentBox.state === 'pedestal' && near(presentBox, 6)) {
+      eventLog.push({ type: 'BOX_PICKED', entityId: boxCfg.id, at: nextWorldTime });
+    } else if (interactPressed && presentBox.state === 'carried') {
+      const plate = level.pressurePlates?.find((p) => p.id === boxCfg.dropPlateId);
+      const cx = echo.x + ECHO_WIDTH / 2;
+      if (
+        plate &&
+        echo.grounded &&
+        cx >= plate.x - 8 &&
+        cx <= plate.x + plate.w + 8 &&
+        Math.abs(echo.y + ECHO_HEIGHT - (plate.y + plate.h)) < 2
+      ) {
+        eventLog.push({ type: 'BOX_DROPPED', entityId: boxCfg.id, at: nextWorldTime });
+      }
+    } else if (presentBox.state === 'onPlate') {
+      // Let go = stepped away sideways (jumping straight up to stand on it still holds it).
+      const besideOrOn =
+        echo.x < presentBox.x + presentBox.w + 2 &&
+        echo.x + ECHO_WIDTH > presentBox.x - 2 &&
+        echo.y + ECHO_HEIGHT > presentBox.y - 100 &&
+        echo.y < presentBox.y + presentBox.h + 2;
+      if (!besideOrOn) {
+        eventLog.push({ type: 'BOX_RELEASED', entityId: boxCfg.id, at: nextWorldTime });
+      }
+    }
+  }
+
+  // Latching plates (seen through whichever window covers them)
+  for (const plate of level.pressurePlates ?? []) {
+    if (plate.latch && mech.platePressed[plate.id] && !findEvent(eventLog, 'PLATE_LATCHED', plate.id)) {
+      eventLog.push({ type: 'PLATE_LATCHED', entityId: plate.id, at: nextWorldTime });
+    }
+  }
+
+  const checkpoint = level.checkpoint;
+  if (checkpoint && rectsOverlap(echoRect, checkpoint) && !findEvent(eventLog, 'CHECKPOINT_REACHED', checkpoint.id)) {
+    eventLog.push({ type: 'CHECKPOINT_REACHED', entityId: checkpoint.id, at: nextWorldTime });
+  }
+
   const hitHazard = checkHazardHit(
     level,
     echo,
@@ -1042,7 +1251,7 @@ function stepFixedTick(
 
   // Win condition: SYNC CORE Portal (disappears once portalExpireSec elapses)
   const portalActive =
-    level.portalExpireSec === undefined || nextWorldTime < level.portalExpireSec;
+    (level.portalExpireSec === undefined || nextWorldTime < level.portalExpireSec) && mech.portalOpen;
   const portalHitbox: Rect = {
     x: level.portal.x + PHYSICS.PORTAL_INSET,
     y: level.portal.y + PHYSICS.PORTAL_INSET,
