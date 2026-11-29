@@ -2,12 +2,16 @@
 
 Working notes for CHRONOFRAME levels, one file per level. Ideation, not final specs.
 
-| Level | Working title | Core idea | Status |
+| Level | Title | Core idea | Status |
 |---|---|---|---|
-| [01](level1.md) | Broken Bridge | PAST restores a crumbled bridge; twin lasers synced by a time shift | Playable on `main` |
-| [02](level2.md) | Missed Ride | A platform leaves at spawn; board it via PAST | Idea, needs engine work |
-| [03](level3.md) | Quantum Strike | Superposed missile pairs; FUTURE observes (collapses) the next pair; cross from memory | Idea, needs engine/UI work |
-| [04](level4.md) | Timeline Sandwich | ⏸ Parked: redundant with Level 1's laser sync | Slot open |
+| 00 | First Steps | Guided tutorial for the PAST window | Playable on `main` (notes to do) |
+| [01](level1.md) | Broken Bridge | PAST restores a crumbled bridge; lasers synced by a time shift | Playable on `main` |
+| [02](level2.md) | Missed Ride | A platform leaves at spawn; board it via PAST | Playable on `main` |
+| 03 | Five Beams | Five laser bays, random safe slot each round; FUTURE previews the next round | Playable on `main` (notes to do) |
+| 04 ([notes](level3.md)) | Quantum Strike | Superposed missile pairs; FUTURE observes the next pair | Playable on `main` (notes still filed as level3.md) |
+| [05](level5.md) | Balloon Lift | 3-floor finale: FUTURE skips 2s twice, PAST holds a plate for 10s, then keeps platform A in place for the exit | Design (team sketch) |
+
+Level 4 used to be "Timeline Sandwich" ([level4.md](level4.md), parked); the numbers shifted when Five Beams was added.
 
 ---
 
