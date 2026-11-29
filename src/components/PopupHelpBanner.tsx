@@ -3,29 +3,34 @@
  * Fallback banner if Chrome blocks one or more popups on Launch All click.
  */
 
-import type { TimelineMode } from '../shared/types';
+import { getTimelineOffset, isWindowEnabled } from '../shared/types';
+import type { LevelConfig, TimelineMode } from '../shared/types';
 
 export interface PopupHelpBannerProps {
   blockedModes: TimelineMode[];
   onRetryAll: () => void;
   onOpenMode?: (mode: TimelineMode) => void;
+  level?: LevelConfig;
 }
 
-const MODE_LABELS: Record<TimelineMode, string> = {
-  past: 'PAST.exe (-2.0s)',
-  present: 'PRESENT.exe (0.0s)',
-  future: 'FUTURE.exe (+4.0s)',
-};
+const MODES: readonly TimelineMode[] = ['past', 'present', 'future'];
 
-export function PopupHelpBanner({ blockedModes, onRetryAll, onOpenMode }: PopupHelpBannerProps) {
-  if (blockedModes.length === 0) return null;
+export function PopupHelpBanner({ blockedModes, onRetryAll, onOpenMode, level }: PopupHelpBannerProps) {
+  const enabledModes = MODES.filter(mode => isWindowEnabled(level, mode));
+  const blockedEnabledModes = blockedModes.filter(mode => isWindowEnabled(level, mode));
+  if (blockedEnabledModes.length === 0) return null;
+
+  const modeLabel = (mode: TimelineMode) => {
+    const offset = getTimelineOffset(level, mode);
+    return `${mode.toUpperCase()}.exe (${offset > 0 ? '+' : ''}${offset.toFixed(1)}s)`;
+  };
 
   return (
     <div className="cf-glass mx-auto mt-5 max-w-xl rounded-2xl border-past/50 bg-past-soft/80 p-4 text-left">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-past">
-            Pop-ups Blocked ({blockedModes.map((m) => m.toUpperCase()).join(', ')})
+            Pop-ups Blocked ({blockedEnabledModes.map((m) => m.toUpperCase()).join(', ')})
           </p>
           <p className="mt-1 text-xs leading-relaxed text-ink">
             Click the <strong>blocked pop-up icon</strong> in Chrome&apos;s address bar → select{' '}
@@ -38,7 +43,7 @@ export function PopupHelpBanner({ blockedModes, onRetryAll, onOpenMode }: PopupH
           onClick={onRetryAll}
           className="shrink-0 rounded-full bg-past px-4 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:opacity-90"
         >
-          Retry All 3 Windows
+          Retry All {enabledModes.length} Windows
         </button>
       </div>
 
@@ -47,14 +52,14 @@ export function PopupHelpBanner({ blockedModes, onRetryAll, onOpenMode }: PopupH
           <span className="font-mono text-[10px] uppercase tracking-widest text-ink-muted">
             Open individually:
           </span>
-          {blockedModes.map((mode) => (
+          {blockedEnabledModes.map((mode) => (
             <button
               key={mode}
               type="button"
               onClick={() => onOpenMode(mode)}
               className="rounded-full border border-line-strong bg-white/85 px-3 py-1 font-mono text-[11px] font-medium text-ink transition hover:bg-white"
             >
-              Open {MODE_LABELS[mode]}
+              Open {modeLabel(mode)}
             </button>
           ))}
         </div>

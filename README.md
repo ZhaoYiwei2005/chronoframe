@@ -13,7 +13,7 @@ Built for **CamHack 2026**, around the theme **Out of Sync**. A light, frosted-g
 ## How to play
 
 1. Open the Launch Hub in **desktop Chrome**, watch or skip the intro, and choose a level.
-2. Click **Launch All 3 Windows**. If the browser blocks popups, use the individual window buttons to open the missing ones.
+2. Click **Launch 2 Windows** for the tutorial, or **Launch All 3 Windows** for the later levels. If the browser blocks popups, use the individual window buttons to open the missing ones.
 3. Keep PRESENT visible and drag the PAST and FUTURE windows by their title bars over the world. Their position is part of the puzzle.
 4. Move Echo, read the changing hazards, and reach the **Sync Core**. Restart whenever you need another attempt.
 
@@ -35,18 +35,19 @@ Time offsets and window sizes change between levels. Echo remains in the present
 | Move a time lens | Drag its browser window by the title bar |
 | Toggle sound | The speaker button in PRESENT |
 
-Controls work from any game window. Click a game window before using the keyboard; after switching focus, release and press movement keys again if needed. Audio is muted on first launch; the speaker button toggles it and remembers your preference.
+Controls work from any enabled game window. Click a game window before using the keyboard; after switching focus, release and press movement keys again if needed. Audio is muted on first launch; the speaker button toggles it and remembers your preference.
 
-## Four levels, four ways to use time
+## Learn the controls, then take on four challenges
 
 | Level | PAST / FUTURE | The challenge |
 | --- | --- | --- |
+| **00 · First Steps** | −1.0s / Disabled | Watch the platform depart for one second, then time freezes. Bring it back with PAST and hop aboard; after a one-second pause, time resumes. The Sync Core has no deadline. |
 | **01 · Broken Bridge** | −2.0s / +4.0s | Keep a crumbling bridge intact with PAST, then align two out-of-phase lasers with FUTURE. |
 | **02 · Missed Ride** | −3.0s / +2.0s | Catch a departing shuttle with PAST and carry the lens along the route. The Sync Core closes after 4.8 seconds. |
 | **03 · Five Beams** | −2.0s / +4.0s | Read ahead to find the safe laser bay, survive four rounds, and escape through the final opening. |
 | **04 · Quantum Strike** | −2.0s / +2.5s | Observe paired hazards to reveal the real threat, then cross from memory. The narrow pink FUTURE lens is cursed: touching it kills Echo. |
 
-All four levels are available from the Hub. Level definitions, timing, and tutorial messages live in [`src/levels/`](src/levels/).
+The tutorial is selected first in the Hub, followed by all four challenge levels. Level definitions, timing, and tutorial messages live in [`src/levels/`](src/levels/).
 
 ## Run locally
 
@@ -59,7 +60,7 @@ npm run dev
 
 Open the local URL printed by Vite and launch the windows from the Hub. The game runs entirely in the browser; no backend or API keys are required.
 
-For development, a viewport can also be opened directly with `/?mode=present&levelId=level-1`. Replace `present` with `past` or `future`, and use `level-1` through `level-4`. Lens windows need a running PRESENT window to receive game state.
+For development, a viewport can also be opened directly with `/?mode=present&levelId=level-0`. Replace `present` with `past` or `future`, and use `level-0` through `level-4`. FUTURE is disabled in Level 0. Lens windows need a running PRESENT window to receive game state.
 
 ### Checks and production build
 
@@ -74,7 +75,7 @@ To run a focused test file, use a command such as `node tests/run.mjs windowMana
 
 ### Desktop behavior
 
-Use separate browser windows on the same desktop, with browser zoom at **100%**. The game depends on window position and overlap, so tabs alone cannot reproduce the mechanic. Keep PRESENT visible: its simulation pauses while the document is hidden. Reopening a closed lens reconnects it to the current game; closing PRESENT ends that simulation, and reopening it starts the level again.
+Use separate browser windows on the same desktop, with browser zoom at **100%**. The game depends on window position and overlap, so tabs alone cannot reproduce the mechanic. Keep PRESENT visible: its simulation pauses while the document is hidden. Reopening a closed lens reconnects it to the current game. Closing PRESENT ends the simulation and asks its lens windows to close; reopening PRESENT starts the level again.
 
 Worker heartbeats keep window discovery independent of main-thread timers, but a browser can still suspend an entire page. Desktop Chrome is the intended play environment; mobile and other browser behavior may differ.
 
@@ -89,7 +90,7 @@ PRESENT advances physics at a fixed **60 Hz** and shares snapshots over `Broadca
 | [`src/components/`](src/components/) | Launch Hub, story intro, viewport, HUD, and completion flow |
 | [`src/engine/`](src/engine/) | Physics, timeline evaluation, Canvas rendering, sound effects, and music |
 | [`src/sync/`](src/sync/) | Window launch/recovery, bounds, focus, input relay, snapshots, and Worker heartbeats |
-| [`src/levels/`](src/levels/) | Four level configurations and tutorial triggers |
+| [`src/levels/`](src/levels/) | The introductory tutorial, four challenge levels, and tutorial triggers |
 | [`src/shared/`](src/shared/) | Shared types and cross-window message contracts |
 | [`tests/`](tests/) | Automated checks and the standalone browser sync harness |
 

@@ -90,6 +90,7 @@ export function LaunchHub() {
 
   const handleOpenSingle = useCallback(
     (mode: TimelineMode) => {
+      if (!isWindowEnabled(getLevelById(selectedLevelId), mode)) return;
       if (mode === 'present') startAudioRelayHost();
       const otherActiveModes = activeModesList.filter((m) => m !== mode);
       const ok = launchWindow(mode, selectedLevelId, { activeModes: otherActiveModes });
@@ -105,6 +106,7 @@ export function LaunchHub() {
   const handleSelectLevel = useCallback(
     (levelId: string) => {
       setSelectedLevelId(levelId);
+      setBlockedModes((previous) => previous.filter((mode) => isWindowEnabled(getLevelById(levelId), mode)));
       if (onlineModes.present !== undefined) {
         const ch = new SyncChannel();
         try {
@@ -187,8 +189,11 @@ export function LaunchHub() {
           {/* FUTURE preview card */}
           <button
             type="button"
+            disabled={!futureEnabled}
             onClick={() => handleOpenSingle('future')}
-            className="cf-glass cf-float order-3 hidden h-36 w-52 cursor-pointer flex-col justify-between rounded-2xl border-future/50 bg-[#ede8f7]/85 p-3 text-left transition hover:scale-[1.02] md:flex"
+            className={`cf-glass cf-float order-3 hidden h-36 w-52 flex-col justify-between rounded-2xl border-future/50 bg-[#ede8f7]/85 p-3 text-left transition md:flex ${
+              futureEnabled ? 'cursor-pointer hover:scale-[1.02]' : 'cursor-not-allowed opacity-50'
+            }`}
           >
             <div className="flex items-center justify-between font-mono text-[10px]">
               <span className="font-semibold tracking-[0.16em] text-future">FUTURE</span>
@@ -197,7 +202,7 @@ export function LaunchHub() {
             <div className="rounded-lg border border-future/30 bg-white/65 px-2.5 py-2">
               <div className="font-mono text-[10px] font-semibold text-future">PHASE SHIFT</div>
               <div className="mt-0.5 text-[10px] text-ink-muted">
-                Preview and align future states in this frame
+                {futureEnabled ? 'Preview and align future states in this frame' : 'Not needed in PAST training'}
               </div>
             </div>
             <div className="h-1 w-full rounded-full bg-future/30" />
@@ -265,7 +270,8 @@ export function LaunchHub() {
         </div>
 
         <PopupHelpBanner
-          blockedModes={blockedModes}
+          level={selectedLevel}
+          blockedModes={blockedModes.filter((mode) => isWindowEnabled(selectedLevel, mode))}
           onRetryAll={handleLaunchAll}
           onOpenMode={handleOpenSingle}
         />

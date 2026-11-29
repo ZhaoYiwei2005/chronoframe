@@ -32,6 +32,7 @@ import {
 import type { SyncHandle } from '../sync';
 import { isMockMode, mockBounds, mockSnapshot } from './dev/mockData';
 import { LevelCompleteModal } from './LevelCompleteModal';
+import { TutorialDialog } from './TutorialDialog';
 
 export interface GameViewportProps {
   mode: TimelineMode;
@@ -105,6 +106,7 @@ function formatClock(seconds: number): string {
 
 export function GameViewport({ mode }: GameViewportProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const tutorialLayerRef = useRef<HTMLDivElement | null>(null);
   const syncRef = useRef<SyncHandle | null>(null);
   const levelRef = useRef<LevelConfig>(getLevelById(readInitialLevelId()));
   const snapshotRef = useRef<WorldSnapshot | null>(
@@ -242,13 +244,18 @@ export function GameViewport({ mode }: GameViewportProps) {
     }
 
     const sync = startSync(mode, {
+      isInputEnabled: (source) => isWindowEnabled(levelRef.current, source),
       onSnapshot(snapshot) {
+        const previous = snapshotRef.current;
         if (snapshot.levelId !== levelRef.current.id) {
           levelRef.current = getLevelById(snapshot.levelId);
           resizeWindowToLevel(mode, levelRef.current.id);
         }
         snapshotRef.current = snapshot;
-        syncHudFromSnapshot(snapshot);
+        syncHudFromSnapshot(snapshot,
+          previous?.levelId !== snapshot.levelId ||
+          previous?.activeTutorialId !== snapshot.activeTutorialId ||
+          previous?.levelCleared !== snapshot.levelCleared);
       },
       onLoadLevel(levelId) {
         handleLoadLevel(levelId);
@@ -307,7 +314,20 @@ export function GameViewport({ mode }: GameViewportProps) {
           snapshot.levelId === levelRef.current.id
             ? levelRef.current
             : getLevelById(snapshot.levelId);
-        renderFrame(ctx, mode, activeLevel, snapshot, myBounds, sync.getWindows());
+        const windows = sync.getWindows();
+        const tutorialLayer = tutorialLayerRef.current;
+        if (tutorialLayer) {
+          const presentBounds = mode === 'present' ? myBounds : windows.present;
+          tutorialLayer.style.visibility = presentBounds ? 'visible' : 'hidden';
+          if (presentBounds) {
+            // Draw the same guide at the same desktop position in either window.
+            // PAST then covers it with matching text instead of an opaque canvas.
+            tutorialLayer.style.transform = `translate3d(${presentBounds.viewportX - myBounds.viewportX}px, ${presentBounds.viewportY - myBounds.viewportY}px, 0)`;
+            tutorialLayer.style.width = `${presentBounds.width}px`;
+            tutorialLayer.style.height = `${presentBounds.height}px`;
+          }
+        }
+        renderFrame(ctx, mode, activeLevel, snapshot, myBounds, windows);
       },
       isPaused: () => Boolean(snapshotRef.current?.levelCleared),
     });
@@ -350,6 +370,14 @@ export function GameViewport({ mode }: GameViewportProps) {
   const futureEnabled = isWindowEnabled(currentLevel, 'future');
   const futureDotClass = futureCursed ? 'bg-cursed' : 'bg-future';
   const modeEnabled = isWindowEnabled(currentLevel, mode);
+  const enabledModeNames = (['past', 'present', 'future'] as const)
+    .filter((timeline) => isWindowEnabled(currentLevel, timeline))
+    .map((timeline) => timeline.toUpperCase())
+    .join(' & ');
+  const tutorialSteps = currentLevel.tutorialSteps?.filter((step) => step.trigger !== 'LEVEL_COMPLETE') ?? [];
+  const activeTutorialIndex = tutorialSteps.findIndex((step) => step.id === hud.activeTutorialId);
+  const activeTutorial = tutorialSteps[activeTutorialIndex];
+  const trainingPreviewFinished = hud.worldTime >= (currentLevel.movingPlatforms?.[0]?.pauseForBoardingAtSec ?? 0);
   const pastOffset = getTimelineOffset(currentLevel, 'past');
   const presentOffset = getTimelineOffset(currentLevel, 'present');
   const futureOffset = getTimelineOffset(currentLevel, 'future');
@@ -386,7 +414,7 @@ export function GameViewport({ mode }: GameViewportProps) {
         </div>
       </header>
 
-      {/* Disabled window overlay (e.g. PAST.exe in Level 3) */}
+      {/* Keep an unused lens available for a later level without accepting input. */}
       {mode !== 'present' && !modeEnabled && (
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-slate-900/65 p-4 backdrop-blur-sm">
           <div className="cf-glass-strong max-w-xs rounded-2xl p-4 text-center">
@@ -394,7 +422,7 @@ export function GameViewport({ mode }: GameViewportProps) {
               {meta.title}.exe OFFLINE IN THIS LEVEL
             </div>
             <p className="mt-1.5 text-xs text-ink-muted">
-              Only PRESENT & FUTURE are active here. Keep this window open or switch back for earlier levels.
+              This level uses {enabledModeNames}. You can leave this window open for another level.
             </p>
           </div>
         </div>
@@ -423,6 +451,21 @@ export function GameViewport({ mode }: GameViewportProps) {
             )}
             {reopenError && <p className="mt-2 text-[11px] text-danger">{reopenError}</p>}
           </div>
+        </div>
+      )}
+
+      {(mode === 'present' || mode === 'past') && hud.hasSnapshot && !presentMissing && currentLevel.id === 'level-0' && trainingPreviewFinished && activeTutorial && !hud.levelCleared && (
+        <div
+          ref={tutorialLayerRef}
+          className="pointer-events-none absolute left-0 top-0 z-30 h-full w-full overflow-hidden"
+          style={{ visibility: mode === 'present' ? 'visible' : 'hidden' }}
+        >
+          <TutorialDialog
+            key={activeTutorial.id}
+            step={activeTutorial}
+            stepNumber={activeTutorialIndex + 1}
+            stepCount={tutorialSteps.length}
+          />
         </div>
       )}
 

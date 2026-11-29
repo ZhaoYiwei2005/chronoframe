@@ -1112,6 +1112,38 @@ function drawViewportChrome(
   }
 }
 
+function drawTrainingDock(
+  ctx: CanvasRenderingContext2D,
+  level: LevelConfig,
+  snapshot: WorldSnapshot,
+  mode: TimelineMode
+): void {
+  if (mode !== 'present' || level.id !== 'level-0' || snapshot.levelCleared) return;
+  const step = level.tutorialSteps?.find((entry) => entry.id === snapshot.activeTutorialId);
+  if (step?.trigger !== 'START' && step?.trigger !== 'PAST_OVER_DOCK') return;
+  const platform = level.movingPlatforms?.[0];
+  if (!platform || snapshot.worldTime < (platform.pauseForBoardingAtSec ?? 0)) return;
+
+  ctx.save();
+  ctx.strokeStyle = '#d97706';
+  ctx.fillStyle = 'rgba(245, 158, 11, 0.12)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([5, 4]);
+  ctx.fillRect(platform.x1 - 5, platform.y1 - 6, platform.w + 10, platform.h + 12);
+  ctx.strokeRect(platform.x1 - 5, platform.y1 - 6, platform.w + 10, platform.h + 12);
+  ctx.setLineDash([]);
+  const centerX = platform.x1 + platform.w / 2;
+  ctx.beginPath();
+  ctx.moveTo(centerX, platform.y1 - 27);
+  ctx.lineTo(centerX, platform.y1 - 12);
+  ctx.lineTo(centerX - 5, platform.y1 - 17);
+  ctx.moveTo(centerX, platform.y1 - 12);
+  ctx.lineTo(centerX + 5, platform.y1 - 17);
+  ctx.stroke();
+  drawPillBadge(ctx, centerX, platform.y1 - 30, 'DRAG PAST HERE', '#b45309');
+  ctx.restore();
+}
+
 export function renderFrame(
   ctx: CanvasRenderingContext2D,
   mode: TimelineMode,
@@ -1161,6 +1193,7 @@ export function renderFrame(
   drawPlatforms(ctx, world.platforms, palette);
   drawQuantumZones(ctx, level.quantumZones, palette);
   drawMovingPlatforms(ctx, world.movingPlatforms, snapshot.worldTime, palette);
+  drawTrainingDock(ctx, level, snapshot, mode);
   drawSpikes(ctx, world.spikes, palette);
   drawBridges(ctx, world.bridges, snapshot.worldTime, pastOffsetAbsSec, palette);
   drawLevers(ctx, world.levers);

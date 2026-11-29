@@ -157,6 +157,66 @@ describe('window launching', { concurrency: false }, () => {
     }), [[720, 480], [260, 260], [340, 380]]);
   });
 
+  test('level-0 launches only PRESENT and PAST with their configured sizes', () => {
+    assert.deepEqual(launchAllWindows('level-0'), { opened: ['present', 'past'], blocked: [] });
+    assert.deepEqual(calls.map(call => call.name), ['chronoframe-present', 'chronoframe-past']);
+    assert.deepEqual(calls.map(call => {
+      assertContained(call);
+      const { width, height } = geometry(call);
+      return [width, height];
+    }), [[720, 480], [260, 260]]);
+  });
+
+  test('disabled FUTURE cannot be launched directly, through activeModes, or through forceReload', () => {
+    assert.equal(launchWindow('future', 'level-0'), false);
+    assert.equal(launchWindow('future', 'level-0', { activeModes: ['future'] }), false);
+    assert.equal(launchWindow('future', 'level-0', { forceReload: true }), false);
+    assert.equal(calls.length, 0);
+    assert.equal(handles.length, 0);
+  });
+
+  test('launching level-0 preserves existing windows without focusing or navigating disabled FUTURE', () => {
+    launchAllWindows('level-1');
+    for (const handle of handles) handle.finishNavigation();
+    assert.deepEqual(launchAllWindows('level-0', { activeModes: modes }), {
+      opened: ['present', 'past'], blocked: [],
+    });
+    assert.equal(launchWindow('future', 'level-0'), false);
+    assert.equal(launchWindow('future', 'level-0', { forceReload: true }), false);
+    assert.equal(calls.length, 3);
+    assert.deepEqual(handles.map(handle => handle.focusCalls), [1, 1, 0]);
+    assert.ok(handles.every(handle => handle.navigations.length === 1
+      && new URL(handle.location.href).searchParams.get('levelId') === 'level-1'));
+  });
+
+  test('leaving level-0 can open FUTURE without reloading the existing PRESENT and PAST', () => {
+    launchAllWindows('level-0');
+    assert.deepEqual(launchAllWindows('level-1'), { opened: modes, blocked: [] });
+    assert.equal(calls.length, 3);
+    assert.equal(calls[2].name, 'chronoframe-future');
+    assert.deepEqual(handles.map(handle => handle.navigations.length), [1, 1, 1]);
+    assert.deepEqual(handles.map(handle => new URL(handle.navigations[0]).searchParams.get('levelId')),
+      ['level-0', 'level-0', 'level-1']);
+  });
+
+  test('disabled windows are omitted from popup-block reports', () => {
+    blocked.add('past');
+    blocked.add('future');
+    assert.deepEqual(launchAllWindows('level-0'), { opened: ['present'], blocked: ['past'] });
+    assert.equal(calls.length, 2);
+    assert.ok(calls.every(call => call.name !== 'chronoframe-future'));
+  });
+
+  test('synthetic level IDs keep all three modes instead of inheriting tutorial restrictions', () => {
+    assert.deepEqual(launchAllWindows('sync-harness'), { opened: modes, blocked: [] });
+    assert.equal(calls.length, 3);
+    assert.ok(handles.every(handle => new URL(handle.navigations[0]).searchParams.get('levelId') === 'sync-harness'));
+    assert.deepEqual(calls.map(call => {
+      const { width, height } = geometry(call);
+      return [width, height];
+    }), [[720, 480], [340, 340], [340, 380]]);
+  });
+
   test('opens PAST (340x340) and FUTURE (360x340) for level-3', () => {
     assert.deepEqual(launchAllWindows('level-3'), { opened: ['present', 'past', 'future'], blocked: [] });
     assert.deepEqual(calls.map((call) => call.name), ['chronoframe-present', 'chronoframe-past', 'chronoframe-future']);
