@@ -44,6 +44,8 @@ export const level5: LevelConfig = {
   spikes: [
     { id: 'pit', x: 150, y: 680, w: 320, h: 20 },
     { id: 'reset-f3', x: 20, y: 172, w: 110, h: 18 },
+    // Left of plate D: jump over it on the way to the ladder; touch it to reset to SAVE
+    { id: 'reset-f2', x: 226, y: 382, w: 24, h: 18 },
   ],
   brittleBridges: [],
   levers: [],
@@ -101,13 +103,14 @@ export const level5: LevelConfig = {
     },
   ],
   balloonBox: { id: 'box', x: 396, y: 376, size: 24, dropPlateId: 'plate-d', riseSpeed: 28.5, dockY: 262 },
+  // SAVE only activates when Echo touches the flag (right of hole C); respawn at the flag
   checkpoint: {
     id: 'save',
-    x: 470,
-    y: 330,
-    w: 70,
-    h: 70,
-    spawn: { x: 530, y: 360 },
+    x: 536,
+    y: 360,
+    w: 26,
+    h: 40,
+    spawn: { x: 540, y: 360 },
     keepEntityIds: ['sw-b', 'save'],
   },
   tutorialSteps: [
@@ -122,13 +125,13 @@ export const level5: LevelConfig = {
       id: 'l5-tut-2',
       trigger: 'LADDER_APPEARED',
       message:
-        "A is slow and ladder 5 crumbles in 5s! Step onto A's FUTURE copy (2s ahead), then hold Up to climb.",
+        "A is slow and ladder 5 crumbles in 5s! Step onto A's FUTURE copy (2s ahead), hold Up to climb, then touch the SAVE flag.",
       highlightWindow: 'future',
     },
     {
       id: 'l5-tut-3',
       trigger: 'CHECKPOINT_REACHED',
-      message: 'SAVE reached (spikes bring you back here). Press E to pick up the balloon box.',
+      message: 'SAVE reached (any spikes bring you back here). Jump back over the hole and press E to pick up the balloon box.',
     },
     {
       id: 'l5-tut-4',
