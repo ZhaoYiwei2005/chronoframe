@@ -312,6 +312,189 @@ function paintStoneBlock(ctx: CanvasRenderingContext2D, x: number, y: number, w:
   ctx.stroke();
 }
 
+// ---------------------------------------------------------------- Echo's cape
+// The painted cape is cut out of echo.png and replaced by a simulated cloth cape: it hangs
+// straight down at rest and streams behind the body as Echo moves, driven by a damped spring
+// (slight overshoot, like cloth) plus flutter. One simulation per canvas, so every window
+// animates its own copy smoothly.
+/** echo.png region that holds the painted cape (left of the back, below the shoulders). */
+const CAPE_CUT_X = 55;
+const CAPE_CUT_TOP = 36;
+const CAPE_CUT_BOTTOM = 73;
+/** Shoulder attach point in echo.png pixels. */
+const CAPE_ATTACH_X = 57;
+const CAPE_ATTACH_Y = 34;
+const CAPE_LENGTH = 21;
+const CAPE_SEGMENTS = 8;
+const CAPE_STIFFNESS = 55;
+const CAPE_DAMPING = 8.5;
+/** How strongly running (px/s) and vertical speed (px/s) push the cape. */
+const CAPE_DRAG_X = 0.0154;
+const CAPE_DRAG_Y = 0.006;
+
+interface CapeState {
+  angle: number;
+  vel: number;
+  lastSec: number;
+  facing: 1 | -1;
+}
+
+const capeStates = new WeakMap<object, CapeState>();
+
+function nowSec(): number {
+  return (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+}
+
+/** Angle from straight down (0) towards Echo's back (+): gravity plus the air rushing past. */
+function capeTargetAngle(echo: EchoState): number {
+  if (echo.dead) return 0;
+  const back = echo.vx * echo.facing * CAPE_DRAG_X;
+  const down = 1 - echo.vy * CAPE_DRAG_Y;
+  return Math.max(-0.5, Math.min(2.3, Math.atan2(back, down)));
+}
+
+function stepCape(key: object, echo: EchoState): CapeState {
+  const now = nowSec();
+  const target = capeTargetAngle(echo);
+  let st = capeStates.get(key);
+  if (!st || now - st.lastSec > 0.5 || now < st.lastSec) {
+    st = { angle: target, vel: 0, lastSec: now, facing: echo.facing };
+    capeStates.set(key, st);
+    return st;
+  }
+  if (echo.facing !== st.facing) {
+    // Turning around: the cape starts on the other side and swings back behind.
+    st.angle = -st.angle * 0.6;
+    st.vel = 0;
+    st.facing = echo.facing;
+  }
+  const dt = Math.min(0.05, now - st.lastSec);
+  st.lastSec = now;
+  const steps = Math.max(1, Math.ceil(dt / (1 / 120)));
+  const h = dt / steps;
+  for (let i = 0; i < steps; i++) {
+    st.vel += ((target - st.angle) * CAPE_STIFFNESS - st.vel * CAPE_DAMPING) * h;
+    st.angle += st.vel * h;
+  }
+  return st;
+}
+
+/** Cloth cape in Echo's facing-right local frame (origin at the boots), behind the body. */
+function paintCape(ctx: CanvasRenderingContext2D, angle: number, speed: number, scale: number): void {
+  const t = nowSec();
+  const ax = (CAPE_ATTACH_X - ECHO_ANCHOR_X) * scale;
+  const ay = (CAPE_ATTACH_Y - ECHO_ANCHOR_Y) * scale;
+  const billow = Math.min(1, Math.abs(angle) / 1.1);
+  const segLen = CAPE_LENGTH / CAPE_SEGMENTS;
+  type Node = { x: number; y: number; nx: number; ny: number; w: number; u: number };
+  const spine: Node[] = [];
+  let x = ax;
+  let y = ay;
+  for (let i = 0; i <= CAPE_SEGMENTS; i++) {
+    const u = i / CAPE_SEGMENTS;
+    // Lower cloth trails more and flutters more, but sags under its own weight; a slow sway
+    // keeps it alive at rest.
+    const flutter = Math.sin(t * 12 - i * 1.1) * 0.12 * speed * u + Math.sin(t * 1.7 + i * 0.5) * 0.03 * u;
+    const a = angle * (0.72 + 0.4 * u) - 0.3 * billow * u * u + flutter;
+    const dx = -Math.sin(a);
+    const dy = Math.cos(a);
+    const w = 1.3 + 2.2 * u + 4.4 * u * billow;
+    spine.push({ x, y, nx: -dy, ny: dx, w, u });
+    x += dx * segLen;
+    y += dy * segLen;
+  }
+  // Outer (back/top) edge ripples in the wind; inner edge stays smoother.
+  const ripple = (n: Node, i: number) => Math.sin(t * 10 - i * 1.7) * 0.9 * speed * n.u;
+  const outer = spine.map((n, i) => ({ x: n.x - n.nx * (n.w + ripple(n, i)), y: n.y - n.ny * (n.w + ripple(n, i)) }));
+  const inner = spine.map((n) => ({ x: n.x + n.nx * n.w * 0.85, y: n.y + n.ny * n.w * 0.85 }));
+  const tip = spine[spine.length - 1];
+
+  const smooth = (pts: Array<{ x: number; y: number }>) => {
+    for (let i = 1; i < pts.length - 1; i++) {
+      ctx.quadraticCurveTo(pts[i].x, pts[i].y, (pts[i].x + pts[i + 1].x) / 2, (pts[i].y + pts[i + 1].y) / 2);
+    }
+    ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+  };
+  const outline = () => {
+    ctx.beginPath();
+    ctx.moveTo(outer[0].x, outer[0].y);
+    smooth(outer);
+    // Hem: three soft scallops between the bottom corners
+    const o = outer[outer.length - 1];
+    const n = inner[inner.length - 1];
+    const scallops = 3;
+    for (let k = 1; k <= scallops; k++) {
+      const f0 = (k - 0.5) / scallops;
+      const f1 = k / scallops;
+      const sag = 1.4 + Math.sin(t * 8 + k * 2.1) * 0.6 * speed;
+      ctx.quadraticCurveTo(
+        o.x + (n.x - o.x) * f0 + tip.nx * 0 + Math.sin(angle) * -sag,
+        o.y + (n.y - o.y) * f0 + Math.cos(angle) * sag,
+        o.x + (n.x - o.x) * f1,
+        o.y + (n.y - o.y) * f1
+      );
+    }
+    smooth([...inner].reverse());
+    ctx.closePath();
+  };
+
+  const grad = ctx.createLinearGradient(ax, ay, tip.x, tip.y);
+  grad.addColorStop(0, '#fcd3a6');
+  grad.addColorStop(0.55, '#e8b08a');
+  grad.addColorStop(1, '#c28d70');
+  outline();
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  ctx.save();
+  outline();
+  ctx.clip();
+  // Underside (body side) in shade
+  ctx.fillStyle = 'rgba(92, 52, 44, 0.26)';
+  ctx.beginPath();
+  ctx.moveTo(spine[0].x, spine[0].y);
+  for (const n of spine) ctx.lineTo(n.x, n.y);
+  for (let i = inner.length - 1; i >= 0; i--) ctx.lineTo(inner[i].x, inner[i].y);
+  ctx.closePath();
+  ctx.fill();
+  // Two folds running down the cloth: a shadow line with a lit line beside it
+  for (const f of [0.35, 0.72]) {
+    const fold = spine.map((n, i) => ({
+      x: n.x - n.nx * (n.w + ripple(n, i)) * f,
+      y: n.y - n.ny * (n.w + ripple(n, i)) * f,
+    }));
+    ctx.lineWidth = 0.7;
+    ctx.strokeStyle = 'rgba(120, 70, 55, 0.32)';
+    ctx.beginPath();
+    ctx.moveTo(fold[1].x, fold[1].y);
+    smooth(fold.slice(1));
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 236, 210, 0.28)';
+    ctx.beginPath();
+    ctx.moveTo(fold[1].x - 0.6, fold[1].y - 0.4);
+    smooth(fold.slice(1).map((p) => ({ x: p.x - 0.6, y: p.y - 0.4 })));
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Lit rim along the back edge (light from the upper right)
+  ctx.strokeStyle = 'rgba(255, 233, 204, 0.7)';
+  ctx.lineWidth = 0.6;
+  ctx.beginPath();
+  ctx.moveTo(outer[0].x, outer[0].y);
+  smooth(outer);
+  ctx.stroke();
+}
+
+/** Clip to echo.png minus the painted cape (destination coordinates). */
+function clipOutPaintedCape(ctx: CanvasRenderingContext2D, left: number, top: number, w: number, h: number, scale: number): void {
+  ctx.beginPath();
+  ctx.rect(left, top, w * scale, CAPE_CUT_TOP * scale);
+  ctx.rect(left + CAPE_CUT_X * scale, top + CAPE_CUT_TOP * scale, (w - CAPE_CUT_X) * scale, (CAPE_CUT_BOTTOM - CAPE_CUT_TOP) * scale);
+  ctx.rect(left, top + CAPE_CUT_BOTTOM * scale, w * scale, (h - CAPE_CUT_BOTTOM) * scale);
+  ctx.clip();
+}
+
 // ---------------------------------------------------------------- Level 5 mechanisms
 // Same materials as the hazard hardware (stone, brass, ivory filament, light from the upper
 // right). The level's colour match (orange B/ladder 5, green D/F, blue E/laser I, gold 9/C)
@@ -732,7 +915,12 @@ export function createFragmentsSkin(): RenderSkin {
     drawSwitch(ctx, sw, kind, hit, color, rodTop) {
       const cx = sw.x + sw.w / 2;
       if (kind === 'jump') {
-        // Brass chain down from the floor above
+        // Brass bracket under the floor above, chain down to the switch
+        paintStoneBlock(ctx, cx - 6, rodTop, 12, 4, 53);
+        ctx.fillStyle = BRASS_LIT;
+        ctx.beginPath();
+        ctx.arc(cx, rodTop + 4.5, 1.6, 0, Math.PI * 2);
+        ctx.fill();
         ctx.strokeStyle = BRASS;
         ctx.lineWidth = 1;
         for (let y = rodTop; y < sw.y - 1; y += 4) {
@@ -808,14 +996,23 @@ export function createFragmentsSkin(): RenderSkin {
       const h = sprite.naturalHeight;
       const left = -ECHO_ANCHOR_X * scale;
       const top = -ECHO_ANCHOR_Y * scale;
+
+      // Simulated cape behind the body (the painted one is clipped out below).
+      const cape = stepCape(ctx, echo);
+      paintCape(ctx, cape.angle, Math.min(1, Math.abs(echo.vx) / 145), scale);
+
+      ctx.save();
+      clipOutPaintedCape(ctx, left, top, w, h, scale);
       if (!isMoving || h <= ECHO_LEG_TOP) {
         ctx.drawImage(sprite, left, top, w * scale, h * scale);
+        ctx.restore();
         return true;
       }
 
       // The art is a single mid-stride frame: draw the body as is, then swing the legs strip
       // about the hip (back leg and front leg trade places each step) for a walk cycle.
       ctx.drawImage(sprite, 0, 0, w, ECHO_LEG_TOP, left, top, w * scale, ECHO_LEG_TOP * scale);
+      ctx.restore();
       const c = Math.cos(stepPhase);
       const swing = (c >= 0 ? 1 : -1) * Math.max(0.35, Math.abs(c));
       ctx.translate((ECHO_HIP_X - ECHO_ANCHOR_X) * scale, 0);
