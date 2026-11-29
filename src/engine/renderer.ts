@@ -556,7 +556,9 @@ function drawPortal(
   ctx: CanvasRenderingContext2D,
   portal: Rect,
   worldTime: number,
-  portalExpireSec?: number
+  portalExpireSec?: number,
+  worldWidth = 720,
+  mode: TimelineMode = 'present'
 ): void {
   ctx.save();
   const cx = portal.x + portal.w / 2;
@@ -576,6 +578,9 @@ function drawPortal(
     ctx.fillStyle = 'rgba(100, 116, 139, 0.8)';
     ctx.textAlign = 'center';
     ctx.fillText('CORE GONE', cx, portal.y - 10);
+    if (mode === 'present') {
+      drawPillBadge(ctx, worldWidth / 2, 66, 'SYNC CORE CLOSED', '#e11d48', 0);
+    }
     ctx.restore();
     return;
   }
@@ -621,11 +626,15 @@ function drawPortal(
   ctx.textAlign = 'center';
   ctx.fillText('SYNC CORE', cx, portal.y - 10);
 
-  if (portalExpireSec !== undefined) {
+  if (portalExpireSec !== undefined && mode === 'present') {
     const remaining = Math.max(0, portalExpireSec - worldTime);
     const ratio = portalExpireSec > 0 ? remaining / portalExpireSec : 0;
     const badgeColor = remaining < 1.5 ? '#e11d48' : '#7c3aed';
-    drawPillBadge(ctx, cx, portal.y - 22, `${remaining.toFixed(1)}s`, badgeColor, ratio);
+    const label =
+      remaining > 0
+        ? `SYNC CORE CLOSED IN ${remaining.toFixed(1)}s`
+        : 'SYNC CORE CLOSED';
+    drawPillBadge(ctx, worldWidth / 2, 66, label, badgeColor, ratio);
   }
   ctx.restore();
 }
@@ -1127,7 +1136,14 @@ export function renderFrame(
   drawLasers(ctx, world.lasers, snapshot.worldTime, palette);
   drawLaserSequences(ctx, world.laserSequences, snapshot.worldTime, mode, palette);
   drawQuantumHazards(ctx, world.quantumHazards);
-  drawPortal(ctx, level.portal, snapshot.worldTime, level.portalExpireSec);
+  drawPortal(
+    ctx,
+    level.portal,
+    snapshot.worldTime,
+    level.portalExpireSec,
+    level.worldWidth,
+    mode
+  );
   drawEcho(ctx, snapshot.echo, snapshot.worldTime);
 
   ctx.restore();
