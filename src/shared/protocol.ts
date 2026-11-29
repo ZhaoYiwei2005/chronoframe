@@ -22,6 +22,8 @@ export interface InputState {
   right: boolean;
   jump: boolean;
   restart: boolean;
+  /** E or F: pick up / drop (Level 5 balloon box). Only present while held. */
+  interact?: boolean;
 }
 
 export interface EchoState {

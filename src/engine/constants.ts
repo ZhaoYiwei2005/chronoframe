@@ -27,6 +27,8 @@ export const PHYSICS = {
   SPIKE_INSET_X: 4,
   SPIKE_INSET_TOP: 6,
   PORTAL_INSET: 4,
+  /** Ladder climb speed (px/s) while Up/W/Space is held. */
+  CLIMB_SPEED: 260,
 } as const;
 
 export interface TimelinePalette {

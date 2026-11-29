@@ -5,16 +5,19 @@ export const EMPTY_INPUT: Readonly<InputState> = Object.freeze({
 });
 
 const CONTROL_CODES = new Set([
-  'KeyA', 'ArrowLeft', 'KeyD', 'ArrowRight', 'KeyW', 'ArrowUp', 'Space', 'KeyR',
+  'KeyA', 'ArrowLeft', 'KeyD', 'ArrowRight', 'KeyW', 'ArrowUp', 'Space', 'KeyR', 'KeyE', 'KeyF',
 ]);
 
 export function codesToInputState(pressedCodes: ReadonlySet<string>): InputState {
-  return {
+  const state: InputState = {
     left: pressedCodes.has('KeyA') || pressedCodes.has('ArrowLeft'),
     right: pressedCodes.has('KeyD') || pressedCodes.has('ArrowRight'),
     jump: pressedCodes.has('KeyW') || pressedCodes.has('ArrowUp') || pressedCodes.has('Space'),
     restart: pressedCodes.has('KeyR'),
   };
+  // Interact is only present while held so the four core actions keep their exact shape.
+  if (pressedCodes.has('KeyE') || pressedCodes.has('KeyF')) state.interact = true;
+  return state;
 }
 
 export function mergeInputStates(sources: Iterable<InputState>): InputState {
@@ -24,13 +27,15 @@ export function mergeInputStates(sources: Iterable<InputState>): InputState {
     merged.right ||= source.right;
     merged.jump ||= source.jump;
     merged.restart ||= source.restart;
+    if (source.interact) merged.interact = true;
   }
   if (merged.left && merged.right) merged.left = merged.right = false;
   return merged;
 }
 
 export function isInputStateEqual(a: InputState, b: InputState): boolean {
-  return a.left === b.left && a.right === b.right && a.jump === b.jump && a.restart === b.restart;
+  return a.left === b.left && a.right === b.right && a.jump === b.jump && a.restart === b.restart
+    && !!a.interact === !!b.interact;
 }
 
 export interface KeyboardTracker {

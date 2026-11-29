@@ -25,6 +25,23 @@ export type WorldEvent =
       at: number; // World clock timestamp (seconds) when triggered in PRESENT
     }
   | {
+      /**
+       * Level 5 mechanisms (all stamped with the PRESENT world clock):
+       * SWITCH_HIT (jump/floor switch), BOX_PICKED / BOX_DROPPED / BOX_RELEASED (balloon box),
+       * PLATE_LATCHED (a latching plate was first pressed, seen through whichever window covers it),
+       * CHECKPOINT_REACHED.
+       */
+      type:
+        | 'SWITCH_HIT'
+        | 'BOX_PICKED'
+        | 'BOX_DROPPED'
+        | 'BOX_RELEASED'
+        | 'PLATE_LATCHED'
+        | 'CHECKPOINT_REACHED';
+      entityId: string;
+      at: number;
+    }
+  | {
       type: 'PAIR_OBSERVED';
       entityId: string;
       cycleIndex: number;
@@ -49,6 +66,13 @@ export type TutorialTrigger =
   | 'CROSSED_PIT'
   | 'LEVER_PULLED'
   | 'FUTURE_OVER_GATE'
+  | 'LADDER_APPEARED'
+  | 'CHECKPOINT_REACHED'
+  | 'BOX_PICKED'
+  | 'BOX_ON_PLATE'
+  | 'BOX_RELEASED'
+  | 'PLATE_LATCHED'
+  | 'PORTAL_OPENED'
   | 'LEVEL_COMPLETE';
 
 export interface TutorialStep {
@@ -82,6 +106,14 @@ export interface LaserSequenceConfig {
   moveSec: number;
   holdSec: number;
   rounds: number;
+  /** Length of round 1's move phase (Echo entering the bank); defaults to moveSec. */
+  firstMoveSec?: number;
+  /** Start only when this plate latches (PLATE_LATCHED); every bay stays on until then. */
+  startOnPlate?: string;
+  /** Switch id whose SWITCH_HIT turns every bay off for good. */
+  offOnSwitch?: string;
+  /** Colour tag shared with the switch that turns this bank off. */
+  color?: string;
 }
 
 export interface MovingPlatformConfig {
@@ -106,6 +138,81 @@ export interface MovingPlatformConfig {
   pauseForBoardingAtSec?: number;
   /** Continuous supported time required before departure, measured in physics seconds. */
   boardingDelaySec?: number;
+  /** 'oneway' only: stay docked until this switch is hit, then depart (replaces departAt). */
+  startOnSwitch?: string;
+  /** 'oneway' only: when this switch is hit, travel back to (x1, y1). */
+  returnOnSwitch?: string;
+  /** Speed (px/s) for the return trip; defaults to speed. */
+  returnSpeed?: number;
+}
+
+/** Jump switch (Echo's head hits it from below) or floor switch (Echo touches it). Fires SWITCH_HIT once. */
+export interface SwitchConfig extends Rect {
+  id: string;
+  kind: 'jump' | 'floor';
+  color?: string;
+}
+
+/** Climb by holding Up/W (or Space) while touching it; step sideways to let go. */
+export interface LadderConfig extends Rect {
+  id: string;
+  /** Only exists after this switch is hit... */
+  appearOnSwitch?: string;
+  /** ...and crumbles this many seconds later. Time-locked: windows don't change it. */
+  lifetimeSec?: number;
+  color?: string;
+}
+
+/** Pressed only by the balloon box (Echo has no copy in PAST/FUTURE; objects do). */
+export interface PressurePlateConfig extends Rect {
+  id: string;
+  /** Which box state presses it: sitting on it ('onPlate') or floated up against it ('docked'). */
+  pressedWhenBox: 'onPlate' | 'docked';
+  /** Records PLATE_LATCHED the first time it is pressed (seen through the covering window). */
+  latch?: boolean;
+  color?: string;
+}
+
+/** Floor hatch over a ladder hole: solid when closed. */
+export interface HatchConfig extends Rect {
+  id: string;
+  /** Open while this plate is pressed, read in whichever window covers the plate. */
+  openWhilePlate?: string;
+  /** Open until this switch is hit, then shut for good. Time-locked. */
+  closeOnSwitch?: string;
+  color?: string;
+}
+
+/** Vertical laser that switches off for good once a plate latches. */
+export interface PlateLaserConfig {
+  id: string;
+  x: number;
+  y: number;
+  height: number;
+  offOnPlate: string;
+  color?: string;
+}
+
+/** Carryable balloon box: pick up / drop with the interact key (E or F). */
+export interface BalloonBoxConfig {
+  id: string;
+  /** Pedestal position (top-left of the box). */
+  x: number;
+  y: number;
+  size: number;
+  /** The only plate it can be dropped on. */
+  dropPlateId: string;
+  /** Rise speed (px/s) once Echo lets go of it on the plate. */
+  riseSpeed: number;
+  /** Box top y when it has floated up against the ceiling. */
+  dockY: number;
+}
+
+export interface CheckpointConfig extends Rect {
+  id: string;
+  spawn: { x: number; y: number };
+  /** Event entity ids that survive a respawn here (everything else resets). */
+  keepEntityIds: string[];
 }
 
 export interface QuantumZoneConfig {
@@ -162,6 +269,15 @@ export interface LevelConfig {
   movingPlatforms?: MovingPlatformConfig[];
   laserSequences?: LaserSequenceConfig[];
   quantumZones?: QuantumZoneConfig[];
+  switches?: SwitchConfig[];
+  ladders?: LadderConfig[];
+  pressurePlates?: PressurePlateConfig[];
+  hatches?: HatchConfig[];
+  plateLasers?: PlateLaserConfig[];
+  balloonBox?: BalloonBoxConfig;
+  checkpoint?: CheckpointConfig;
+  /** SYNC CORE stays shut until this switch is hit (time-locked). */
+  portalOpenOnSwitch?: string;
   tutorialSteps?: TutorialStep[];
 }
 
