@@ -41,7 +41,7 @@ export function PopupHelpBanner({ blockedModes, onRetryAll, onOpenMode, level }:
         <button
           type="button"
           onClick={onRetryAll}
-          className="shrink-0 rounded-full bg-past px-4 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:opacity-90"
+          className="shrink-0 rounded-full bg-past px-4 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:opacity-90 fragments:text-base-alt"
         >
           Retry All {enabledModes.length} Windows
         </button>
@@ -57,7 +57,7 @@ export function PopupHelpBanner({ blockedModes, onRetryAll, onOpenMode, level }:
               key={mode}
               type="button"
               onClick={() => onOpenMode(mode)}
-              className="rounded-full border border-line-strong bg-white/85 px-3 py-1 font-mono text-[11px] font-medium text-ink transition hover:bg-white"
+              className="rounded-full border border-line-strong bg-white/85 px-3 py-1 font-mono text-[11px] font-medium text-ink transition hover:bg-white fragments:bg-surface fragments:hover:bg-surface-strong"
             >
               Open {modeLabel(mode)}
             </button>

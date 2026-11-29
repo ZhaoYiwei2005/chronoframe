@@ -13,6 +13,8 @@ import { SyncChannel, launchAllWindows, launchWindow } from '../sync';
 import { PopupHelpBanner } from './PopupHelpBanner';
 import { StoryIntroModal } from './StoryIntroModal';
 import { hasSeenIntro, markIntroSeen } from './storage';
+import { UiThemeSwitch } from './UiThemeSwitch';
+import { useUiTheme } from './uiTheme';
 
 const ONLINE_EXPIRY_MS = 3000;
 
@@ -27,6 +29,7 @@ export function LaunchHub() {
   const [introMode, setIntroMode] = useState<'auto' | 'video' | 'storyboard'>('auto');
   const [blockedModes, setBlockedModes] = useState<TimelineMode[]>([]);
   const [onlineModes, setOnlineModes] = useState<Partial<Record<TimelineMode, number>>>({});
+  const [uiTheme, setUiTheme] = useUiTheme();
   const selectedLevel = getLevelById(selectedLevelId);
   const pastEnabled = isWindowEnabled(selectedLevel, 'past');
   const futureEnabled = isWindowEnabled(selectedLevel, 'future');
@@ -125,7 +128,7 @@ export function LaunchHub() {
   }, []);
 
   return (
-    <main className="relative flex h-screen flex-col items-center justify-between overflow-y-auto px-6 py-8 text-center">
+    <main className="cf-hub relative flex h-screen flex-col items-center justify-between overflow-y-auto px-6 py-8 text-center">
       {/* Top tracked architectural caption */}
       <header className="font-mono text-[11px] uppercase tracking-[0.28em] text-ink-muted">
         ONE WORLD &nbsp;·&nbsp; THREE MOMENTS &nbsp;·&nbsp; OUT OF SYNC
@@ -139,7 +142,7 @@ export function LaunchHub() {
             type="button"
             disabled={!pastEnabled}
             onClick={() => handleOpenSingle('past')}
-            className={`cf-glass cf-float order-2 hidden h-36 w-52 flex-col justify-between rounded-2xl border-past/50 bg-[#f7ebd8]/85 p-3 text-left transition md:order-1 md:flex ${
+            className={`cf-glass cf-float order-2 hidden h-36 w-52 flex-col justify-between rounded-2xl border-past/50 bg-[#f7ebd8]/85 p-3 fragments:bg-past-soft text-left transition md:order-1 md:flex ${
               pastEnabled
                 ? 'cursor-pointer hover:scale-[1.02]'
                 : 'cursor-not-allowed'
@@ -149,7 +152,7 @@ export function LaunchHub() {
               <span className="font-semibold tracking-[0.16em] text-past">PAST</span>
               <span className="text-ink-muted">-Δt</span>
             </div>
-            <div className="rounded-lg border border-past/30 bg-white/65 px-2.5 py-2">
+            <div className="rounded-lg border border-past/30 bg-white/65 px-2.5 py-2 fragments:bg-base-alt/60">
               <div className="font-mono text-[10px] font-semibold text-past">TIME REWIND</div>
               <div className="mt-0.5 text-[10px] text-ink-muted">
                 Revisit earlier world states in this frame
@@ -162,7 +165,7 @@ export function LaunchHub() {
           <button
             type="button"
             onClick={() => handleOpenSingle('present')}
-            className="cf-glass-strong order-1 flex h-48 w-full max-w-sm cursor-pointer flex-col justify-between rounded-2xl border-present/40 bg-gradient-to-b from-white/85 to-[#dce7e7]/80 p-5 text-center transition hover:scale-[1.01] md:order-2"
+            className="cf-glass-strong order-1 flex h-48 w-full max-w-sm cursor-pointer flex-col justify-between rounded-2xl border-present/40 bg-gradient-to-b from-white/85 to-[#dce7e7]/80 p-5 fragments:max-w-lg fragments:from-base-alt/75 fragments:to-base/60 text-center transition hover:scale-[1.01] md:order-2"
           >
             <div className="flex items-center justify-between">
               <div className="flex gap-1.5">
@@ -176,7 +179,7 @@ export function LaunchHub() {
               <span className="font-mono text-[10px] text-ink-muted">00.00</span>
             </div>
             <div className="my-auto flex flex-col items-center gap-1.5 px-2">
-              <h1 className="font-mono text-2xl font-bold tracking-[0.24em] text-ink">
+              <h1 className="cf-hub-title font-mono text-2xl font-bold tracking-[0.24em] text-ink">
                 CHRONOFRAME
               </h1>
               <p className="text-xs leading-relaxed text-ink-muted">
@@ -191,7 +194,7 @@ export function LaunchHub() {
             type="button"
             disabled={!futureEnabled}
             onClick={() => handleOpenSingle('future')}
-            className={`cf-glass cf-float order-3 hidden h-36 w-52 flex-col justify-between rounded-2xl border-future/50 bg-[#ede8f7]/85 p-3 text-left transition md:flex ${
+            className={`cf-glass cf-float order-3 hidden h-36 w-52 flex-col justify-between rounded-2xl border-future/50 bg-[#ede8f7]/85 p-3 fragments:bg-future-soft text-left transition md:flex ${
               futureEnabled ? 'cursor-pointer hover:scale-[1.02]' : 'cursor-not-allowed opacity-50'
             }`}
           >
@@ -199,7 +202,7 @@ export function LaunchHub() {
               <span className="font-semibold tracking-[0.16em] text-future">FUTURE</span>
               <span className="text-ink-muted">+Δt</span>
             </div>
-            <div className="rounded-lg border border-future/30 bg-white/65 px-2.5 py-2">
+            <div className="rounded-lg border border-future/30 bg-white/65 px-2.5 py-2 fragments:bg-base-alt/60">
               <div className="font-mono text-[10px] font-semibold text-future">PHASE SHIFT</div>
               <div className="mt-0.5 text-[10px] text-ink-muted">
                 {futureEnabled ? 'Preview and align future states in this frame' : 'Not needed in PAST training'}
@@ -220,8 +223,8 @@ export function LaunchHub() {
                 onClick={() => handleSelectLevel(lvl.id)}
                 className={`cursor-pointer rounded-full px-4 py-1.5 font-mono text-[11px] uppercase tracking-[0.16em] transition ${
                   active
-                    ? 'border border-present bg-white font-semibold text-present shadow-sm'
-                    : 'border border-line bg-white/60 text-ink-muted hover:bg-white hover:text-ink'
+                    ? 'border border-present bg-white font-semibold text-present shadow-sm fragments:bg-surface-strong'
+                    : 'border border-line bg-white/60 text-ink-muted hover:bg-white hover:text-ink fragments:bg-surface fragments:hover:bg-surface-strong'
                 }`}
               >
                 {lvl.name}
@@ -235,7 +238,7 @@ export function LaunchHub() {
           <button
             type="button"
             onClick={handleLaunchAll}
-            className="cursor-pointer rounded-full bg-ink px-7 py-3 font-mono text-xs font-semibold uppercase tracking-[0.2em] text-white shadow-lg transition hover:bg-slate-800 active:scale-[0.99]"
+            className="cursor-pointer rounded-full bg-ink px-7 py-3 font-mono text-xs font-semibold uppercase tracking-[0.2em] text-white shadow-lg transition hover:bg-slate-800 active:scale-[0.99] fragments:text-base-alt fragments:hover:bg-present"
           >
             {enabledModes.length === 3
               ? 'Launch All 3 Windows'
@@ -249,7 +252,7 @@ export function LaunchHub() {
             }}
             aria-label="How to play"
             title="How to play"
-            className="cf-glass flex h-10 w-10 cursor-pointer items-center justify-center rounded-full font-mono text-sm font-semibold text-ink transition hover:bg-white"
+            className="cf-glass flex h-10 w-10 cursor-pointer items-center justify-center rounded-full font-mono text-sm font-semibold text-ink transition hover:bg-white fragments:hover:bg-surface-strong"
           >
             ?
           </button>
@@ -261,7 +264,7 @@ export function LaunchHub() {
             }}
             aria-label="Play intro story video"
             title="Watch intro story"
-            className="cf-glass flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-present transition hover:bg-white"
+            className="cf-glass flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-present transition hover:bg-white fragments:hover:bg-surface-strong"
           >
             <svg viewBox="0 0 16 16" fill="currentColor" className="ml-0.5 h-4 w-4" aria-hidden="true">
               <path d="M4.5 3.25a.75.75 0 0 1 1.14-.64l7.5 4.75a.75.75 0 0 1 0 1.28l-7.5 4.75A.75.75 0 0 1 4.5 12.75V3.25Z" />
@@ -333,6 +336,13 @@ export function LaunchHub() {
               : 'READY'}
         </div>
       </footer>
+
+      {/* UI switch: bottom-right on wide screens, in normal flow when narrow so it never covers controls */}
+      <UiThemeSwitch
+        theme={uiTheme}
+        onChange={setUiTheme}
+        className="mt-4 self-end lg:absolute lg:right-[calc(16px+env(safe-area-inset-right))] lg:bottom-[calc(16px+env(safe-area-inset-bottom))] lg:mt-0"
+      />
 
       <StoryIntroModal open={introOpen} onClose={handleCloseIntro} mode={introMode} />
     </main>

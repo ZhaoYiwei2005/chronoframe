@@ -16,17 +16,17 @@ export interface TutorialOverlayProps {
 const HIGHLIGHT_STYLES: Record<TimelineMode, { border: string; badge: string; verb: string }> = {
   past: {
     border: 'border-past/60',
-    badge: 'bg-past text-white',
+    badge: 'bg-past text-white fragments:text-base-alt',
     verb: 'DRAG PAST',
   },
   present: {
     border: 'border-present/60',
-    badge: 'bg-present text-white',
+    badge: 'bg-present text-white fragments:text-base-alt',
     verb: 'PRESENT',
   },
   future: {
     border: 'border-future/60',
-    badge: 'bg-future text-white',
+    badge: 'bg-future text-white fragments:text-base-alt',
     verb: 'DRAG FUTURE',
   },
 };

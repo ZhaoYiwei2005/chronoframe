@@ -35,7 +35,7 @@ export function LevelCompleteModal({
           {levelName ?? 'LEVEL SYNCED'}
         </h2>
 
-        <div className="mx-auto mt-4 inline-flex items-baseline gap-2 rounded-full border border-line bg-white/80 px-5 py-2">
+        <div className="mx-auto mt-4 inline-flex items-baseline gap-2 rounded-full border border-line bg-white/80 px-5 py-2 fragments:bg-base-alt/70">
           <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-muted">
             CLEAR TIME
           </span>
@@ -48,7 +48,7 @@ export function LevelCompleteModal({
           <button
             type="button"
             onClick={onReplay}
-            className="rounded-full border border-line-strong bg-white/90 px-5 py-2 font-mono text-xs font-medium uppercase tracking-[0.14em] text-ink transition hover:bg-white"
+            className="rounded-full border border-line-strong bg-white/90 px-5 py-2 font-mono text-xs font-medium uppercase tracking-[0.14em] text-ink transition hover:bg-white fragments:bg-surface fragments:hover:bg-base-alt"
           >
             Replay
           </button>
@@ -56,7 +56,7 @@ export function LevelCompleteModal({
             <button
               type="button"
               onClick={onNextLevel}
-              className="rounded-full bg-future px-5 py-2 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-white shadow-sm transition hover:opacity-90"
+              className="rounded-full bg-future px-5 py-2 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-white shadow-sm transition hover:opacity-90 fragments:text-base-alt"
             >
               Next Level →
             </button>
