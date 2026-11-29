@@ -167,10 +167,10 @@ function fullRoute(opts: { futureOverE?: boolean } = {}): { steps: Step[]; windo
     // safe bays come from the snapshot's random laserSequence (FUTURE shows them 2s early)
     waitT((c) => latch(c) + 0.45),
     (c) => walk(bayX(c.snap.laserSequence![0]))(c),
-    waitT((c) => latch(c) + 2.6),
+    waitT((c) => latch(c) + 3.0),
     (c) => walk(bayX(c.snap.laserSequence![1]))(c),
-    waitT((c) => latch(c) + 4.2),
-    walk(386), mark('switch9'),
+    waitT((c) => latch(c) + 5.0),
+    walk(650), mark('switch9'),
     walk(157), until((c) => c.snap.echo.y > 208), mark('throughF'), move('past', PAST_A),
     until((c) => c.snap.echo.grounded), walk(57), until((c) => c.snap.echo.grounded && c.snap.echo.y + 40 === 610),
     mark('at11'),
@@ -227,11 +227,11 @@ function runJump(): Step {
   };
 }
 
-describe('Level 5: Balloon Lift', () => {
-  test('is registered after Level 4 with PAST -10s and FUTURE +2s', () => {
+describe('Level 5: Balloons!', () => {
+  test('is registered after Level 4 with PAST -15s and FUTURE +2s', () => {
     assert.equal(LEVELS.at(-1)?.id, 'level-5');
     assert.equal(getLevelById('level-5').id, 'level-5');
-    assert.equal(getTimelineOffset(level5, 'past'), -10);
+    assert.equal(getTimelineOffset(level5, 'past'), -15);
     assert.equal(getTimelineOffset(level5, 'future'), 2);
   });
 
@@ -265,7 +265,7 @@ describe('Level 5: Balloon Lift', () => {
     // Floor 2: box held on D >= 10s, laser I off 2s after release thanks to FUTURE
     assert.ok(rel - drop >= PAST_SEC, `held ${rel - drop}s`);
     assert.ok(Math.abs(latch - rel - 2) < 0.05, `latched at rel+${latch - rel}`);
-    // Return: through F before PAST's 10s run out
+    // Return: through F before PAST's 15s run out
     assert.ok(marks.throughF < rel + PAST_SEC, `through F at rel+${marks.throughF - rel}`);
     for (const id of ['l5-tut-1', 'l5-tut-2', 'l5-tut-3', 'l5-tut-4', 'l5-tut-5', 'l5-tut-6', 'l5-tut-7', 'l5-tut-8', 'l5-tut-9']) {
       assert.ok(res.tutorials.has(id), `tutorial ${id} never shown`);
@@ -311,11 +311,11 @@ describe('Level 5: Balloon Lift', () => {
     assert.equal(up.includes('ladder-5'), false, 'ladder 5 should be gone');
   });
 
-  test('gate F follows plate D: open while the box sits on D, held 10s more only by PAST over D', () => {
+  test('gate F follows plate D: open while the box sits on D, held 15s more only by PAST over D', () => {
     const events: WorldEvent[] = [
       { type: 'BOX_PICKED', entityId: 'box', at: 1 },
       { type: 'BOX_DROPPED', entityId: 'box', at: 2 },
-      { type: 'BOX_RELEASED', entityId: 'box', at: 13 },
+      { type: 'BOX_RELEASED', entityId: 'box', at: 18 },
     ];
     const hatchF = (t: number, pastAt: Pos | null) => {
       const windows: Windows = { present: win('present', [0, 0], 100) };
@@ -329,11 +329,11 @@ describe('Level 5: Balloon Lift', () => {
       return resolveMechanisms(level5, t, events, worlds, ownerAt).hatchOpen['hatch-f'];
     };
     assert.equal(hatchF(5, null), true, 'box on D in PRESENT');
-    assert.equal(hatchF(13.5, null), false, 'released, no PAST: shut at once');
-    assert.equal(hatchF(13.5, PAST_D), true, 'PAST over D still shows the box');
-    assert.equal(hatchF(22.9, PAST_D), true);
-    assert.equal(hatchF(23.1, PAST_D), false, 'PAST runs out 10s after release');
-    assert.equal(hatchF(8, PAST_D), false, 'PAST over D too early: box not there 10s ago');
+    assert.equal(hatchF(18.5, null), false, 'released, no PAST: shut at once');
+    assert.equal(hatchF(18.5, PAST_D), true, 'PAST over D still shows the box');
+    assert.equal(hatchF(32.9, PAST_D), true);
+    assert.equal(hatchF(33.1, PAST_D), false, 'PAST runs out 15s after release');
+    assert.equal(hatchF(10, PAST_D), false, 'PAST over D too early: box not there 15s ago');
   });
 
   test('laser I latches off when FUTURE sees the box reach E, and stays off after FUTURE leaves', () => {
@@ -386,7 +386,7 @@ describe('Level 5: Balloon Lift', () => {
     assert.equal(at(25.1).worlds.present.laserSequences[0].phase, 'off');
     assert.equal(at(24).worlds.present.movingPlatforms[0].x, 310);
     assert.equal(at(28).worlds.present.movingPlatforms[0].x, 155);
-    // 10s back in PAST, A is still at the far side
+    // 15s back in PAST, A is still at the far side
     assert.equal(evaluateWorld(level5, 28 - PAST_SEC, events).movingPlatforms[0].x, 310);
   });
 
