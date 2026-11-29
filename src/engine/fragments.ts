@@ -312,6 +312,72 @@ function paintStoneBlock(ctx: CanvasRenderingContext2D, x: number, y: number, w:
   ctx.stroke();
 }
 
+// ---------------------------------------------------------------- Level 5 mechanisms
+// Same materials as the hazard hardware (stone, brass, ivory filament, light from the upper
+// right). The level's colour match (orange B/ladder 5, green D/F, blue E/laser I, gold 9/C)
+// survives as lacquer and gem inlays so triggers still read against what they control.
+const WOOD_DARK = '#33281f';
+const WOOD_MID = '#5b4636';
+const BRASS_LIT = '#c9a274';
+
+function hexToRgb(hex: string): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return '255, 241, 213';
+  const n = parseInt(m[1], 16);
+  return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
+}
+
+/** A coloured inlay that glows when lit. */
+function paintGem(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color: string, lit: boolean): void {
+  ctx.save();
+  if (lit) {
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 9;
+  }
+  ctx.globalAlpha *= lit ? 1 : 0.55;
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, w, h);
+  if (lit) {
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = FILAMENT;
+    ctx.globalAlpha *= 0.7;
+    ctx.fillRect(x + 1, y, Math.max(0, w - 2), Math.min(1, h));
+  }
+  ctx.restore();
+}
+
+/** Wooden rail or rung with a lit upper/right edge and an occluded lower/left edge. */
+function paintTimber(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, vertical: boolean): void {
+  ctx.fillStyle = WOOD_MID;
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = STONE_LIT;
+  ctx.globalAlpha = 0.55;
+  if (vertical) ctx.fillRect(x + w - 1, y, 1, h);
+  else ctx.fillRect(x, y, w, 0.8);
+  ctx.fillStyle = WOOD_DARK;
+  ctx.globalAlpha = 0.9;
+  if (vertical) ctx.fillRect(x, y, 1, h);
+  else ctx.fillRect(x, y + h - 0.8, w, 0.8);
+  ctx.globalAlpha = 1;
+}
+
+/** Vertical light column in any colour (laser I uses its blue). */
+function paintTintedBeam(ctx: CanvasRenderingContext2D, x: number, top: number, height: number, color: string): void {
+  const rgb = hexToRgb(color);
+  const halo = ctx.createLinearGradient(x - 9, 0, x + 9, 0);
+  halo.addColorStop(0, `rgba(${rgb}, 0)`);
+  halo.addColorStop(0.5, `rgba(${rgb}, 0.4)`);
+  halo.addColorStop(1, `rgba(${rgb}, 0)`);
+  ctx.fillStyle = halo;
+  ctx.fillRect(x - 9, top, 18, height);
+  ctx.fillStyle = color;
+  ctx.globalAlpha = 0.8;
+  ctx.fillRect(x - 3, top, 6, height);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = FILAMENT;
+  ctx.fillRect(x - 0.625, top, 1.25, height);
+}
+
 export function createFragmentsSkin(): RenderSkin {
   for (const key of ART_KEYS) loadArt(key);
 
@@ -533,6 +599,187 @@ export function createFragmentsSkin(): RenderSkin {
       ctx.shadowBlur = 18;
       // Inner frame sits on the portal rect; bottom stays on the floor line.
       ctx.drawImage(door, portal.x - 6, portal.y - 8, portal.w + 12, portal.h + 8);
+      return true;
+    },
+
+    drawLadder(ctx, ladder, color, tinted) {
+      // Timber rails and rungs; a lacquered tie every third rung carries the colour match.
+      const railW = 3.5;
+      const rails = [ladder.x + 1, ladder.x + ladder.w - 1 - railW];
+      for (let y = ladder.y + 10; y < ladder.y + ladder.h; y += 16) {
+        paintTimber(ctx, ladder.x + 2, y - 1.25, ladder.w - 4, 2.5, false);
+      }
+      for (const rx of rails) paintTimber(ctx, rx, ladder.y, railW, ladder.h, true);
+      if (tinted) {
+        ctx.fillStyle = color;
+        for (let y = ladder.y + 10, i = 0; y < ladder.y + ladder.h; y += 16, i++) {
+          if (i % 3 !== 0) continue;
+          for (const rx of rails) {
+            ctx.fillRect(rx - 0.5, y - 2.5, railW + 1, 5);
+            ctx.fillStyle = 'rgba(255, 241, 213, 0.35)';
+            ctx.fillRect(rx + railW - 0.5, y - 2.5, 1, 5);
+            ctx.fillStyle = color;
+          }
+        }
+      }
+      return true;
+    },
+
+    drawHatch(ctx, hatch, open, color) {
+      // Brass frame on both sides of the hole either way.
+      ctx.fillStyle = BRASS;
+      ctx.fillRect(hatch.x, hatch.y, 2, hatch.h);
+      ctx.fillRect(hatch.x + hatch.w - 2, hatch.y, 2, hatch.h);
+      if (open) {
+        // Stone flap swung up on its left hinge, inlay facing the room.
+        ctx.save();
+        ctx.translate(hatch.x + 1, hatch.y);
+        ctx.rotate(-1.05);
+        paintStoneBlock(ctx, 0, -6, hatch.w - 2, 6, 31);
+        paintGem(ctx, 4, -4, hatch.w - 10, 1.5, color, false);
+        ctx.restore();
+      } else {
+        paintStoneBlock(ctx, hatch.x + 1, hatch.y, hatch.w - 2, hatch.h, 17);
+        paintGem(ctx, hatch.x + 4, hatch.y + 3, hatch.w - 8, 2, color, true);
+      }
+      ctx.fillStyle = BRASS_LIT;
+      ctx.beginPath();
+      ctx.arc(hatch.x + 2, hatch.y + 1, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      return true;
+    },
+
+    drawPressurePlate(ctx, plate, pressed, color, onCeiling) {
+      // Recessed brass plate in a dark stone housing; the gem lights while pressed.
+      const sink = pressed ? 1.2 : 0;
+      const housing = { x: plate.x - 3, y: onCeiling ? plate.y : plate.y - 1, w: plate.w + 6, h: plate.h + 1 };
+      ctx.fillStyle = STONE_OCCLUDED;
+      ctx.fillRect(housing.x, housing.y, housing.w, housing.h);
+      ctx.strokeStyle = BRASS;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(housing.x + 0.5, housing.y + 0.5, housing.w - 1, housing.h - 1);
+      const faceY = onCeiling ? plate.y + plate.h - 2.5 - sink : plate.y - 1 + sink;
+      ctx.fillStyle = BRASS;
+      ctx.fillRect(plate.x, faceY, plate.w, 2.5);
+      ctx.fillStyle = BRASS_LIT;
+      ctx.fillRect(plate.x, onCeiling ? faceY + 2 : faceY, plate.w, 0.6);
+      paintGem(ctx, plate.x + 6, faceY + 0.7, plate.w - 12, 1.2, color, pressed);
+      if (pressed) {
+        const gy = onCeiling ? plate.y + plate.h + 2 : plate.y - 2;
+        const glow = ctx.createRadialGradient(plate.x + plate.w / 2, gy, 0, plate.x + plate.w / 2, gy, plate.w * 0.6);
+        glow.addColorStop(0, `rgba(${hexToRgb(color)}, 0.35)`);
+        glow.addColorStop(1, `rgba(${hexToRgb(color)}, 0)`);
+        ctx.fillStyle = glow;
+        ctx.fillRect(plate.x - plate.w * 0.1, gy - plate.w * 0.3, plate.w * 1.2, plate.w * 0.6);
+      }
+      return true;
+    },
+
+    drawBalloonBox(ctx, x, y, size) {
+      const cx = x + size / 2;
+      const by = y - 33;
+      // Cord with a little slack
+      ctx.strokeStyle = 'rgba(255, 241, 213, 0.8)';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(cx, y);
+      ctx.quadraticCurveTo(cx + 3, y - 8, cx, by + 16);
+      ctx.stroke();
+      // Weathered cloth balloon lit from the upper right
+      const cloth = ctx.createRadialGradient(cx + 5, by - 7, 1, cx, by, 18);
+      cloth.addColorStop(0, '#e9a07c');
+      cloth.addColorStop(0.45, '#b4523f');
+      cloth.addColorStop(1, '#5c2a2b');
+      ctx.fillStyle = cloth;
+      ctx.beginPath();
+      ctx.ellipse(cx, by, 12, 16, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 219, 168, 0.55)';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.ellipse(cx, by, 12, 16, 0, -1.2, 0.6);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 241, 213, 0.5)';
+      ctx.beginPath();
+      ctx.ellipse(cx + 4.5, by - 8, 2.2, 4, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#7a3530';
+      ctx.beginPath();
+      ctx.moveTo(cx - 2, by + 17.5);
+      ctx.lineTo(cx + 2, by + 17.5);
+      ctx.lineTo(cx, by + 15);
+      ctx.closePath();
+      ctx.fill();
+      // Brass-bound crate
+      ctx.fillStyle = WOOD_MID;
+      ctx.fillRect(x, y, size, size);
+      ctx.fillStyle = WOOD_DARK;
+      for (let py = y + size / 3; py < y + size - 1; py += size / 3) ctx.fillRect(x, py, size, 1);
+      ctx.fillRect(x, y + size - 2, size, 2);
+      ctx.fillStyle = STONE_LIT;
+      ctx.globalAlpha = 0.6;
+      ctx.fillRect(x, y, size, 1);
+      ctx.fillRect(x + size - 1, y, 1, size - 2);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = BRASS_LIT;
+      for (const [bx, byy] of [[x, y], [x + size - 4, y], [x, y + size - 4], [x + size - 4, y + size - 4]] as const) {
+        ctx.fillRect(bx, byy, 4, 1.5);
+        ctx.fillRect(bx + (bx === x ? 0 : 2.5), byy, 1.5, 4);
+      }
+      return true;
+    },
+
+    drawSwitch(ctx, sw, kind, hit, color, rodTop) {
+      const cx = sw.x + sw.w / 2;
+      if (kind === 'jump') {
+        // Brass chain down from the floor above
+        ctx.strokeStyle = BRASS;
+        ctx.lineWidth = 1;
+        for (let y = rodTop; y < sw.y - 1; y += 4) {
+          ctx.beginPath();
+          ctx.ellipse(cx, y + 2, 1.2, 2, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      // Brass housing with a lacquered face that lights once struck
+      ctx.fillStyle = STONE_OCCLUDED;
+      ctx.beginPath();
+      ctx.roundRect(sw.x - 1, sw.y - 1, sw.w + 2, sw.h + 2, 3);
+      ctx.fill();
+      ctx.fillStyle = BRASS;
+      ctx.beginPath();
+      ctx.roundRect(sw.x, sw.y, sw.w, sw.h, 2.5);
+      ctx.fill();
+      ctx.fillStyle = BRASS_LIT;
+      ctx.fillRect(sw.x + 2, sw.y, sw.w - 4, 0.8);
+      paintGem(ctx, sw.x + 2.5, sw.y + (kind === 'jump' ? 2.5 : 1), sw.w - 5, Math.max(1.2, sw.h - (kind === 'jump' ? 5 : 2)), color, hit);
+      return true;
+    },
+
+    drawPlateLaser(ctx, laser, color) {
+      // Stone housing with a coloured aperture; the beam is the same light column, in its colour.
+      paintStoneBlock(ctx, laser.x - 8, laser.y, 16, 10, 41);
+      ctx.fillStyle = STONE_OCCLUDED;
+      ctx.beginPath();
+      ctx.ellipse(laser.x, laser.y + 10, 5, 2.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = BRASS;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = laser.lethal ? color : BRONZE_IDLE;
+      ctx.beginPath();
+      ctx.ellipse(laser.x, laser.y + 10, 3.6, 1.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (laser.lethal) {
+        paintTintedBeam(ctx, laser.x, laser.y + 11, laser.height - 11, color);
+        const glow = ctx.createRadialGradient(laser.x, laser.y + laser.height, 0, laser.x, laser.y + laser.height, 11);
+        glow.addColorStop(0, 'rgba(255, 241, 213, 0.7)');
+        glow.addColorStop(1, `rgba(${hexToRgb(color)}, 0)`);
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.ellipse(laser.x, laser.y + laser.height - 0.5, 11, 2.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
       return true;
     },
 
