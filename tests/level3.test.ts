@@ -35,10 +35,10 @@ function makeWindow(
 }
 
 describe('Level 3: Five Beams', () => {
-  test('registers level-3 with PAST disabled and 360x340 +4.0s FUTURE', () => {
+  test('registers level-3 with PAST enabled and 360x340 +4.0s FUTURE', () => {
     assert.ok(LEVELS.some((l) => l.id === 'level-3'));
     assert.equal(getLevelById('level-3').id, 'level-3');
-    assert.equal(isWindowEnabled(level3, 'past'), false);
+    assert.equal(isWindowEnabled(level3, 'past'), true);
     assert.equal(isWindowEnabled(level3, 'present'), true);
     assert.equal(isWindowEnabled(level3, 'future'), true);
     assert.equal(getTimelineOffset(level3, 'future'), 4.0);

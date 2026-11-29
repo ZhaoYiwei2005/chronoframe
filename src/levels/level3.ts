@@ -18,7 +18,7 @@ export const level3: LevelConfig = {
   portal: { x: 645, y: 242, w: 36, h: 78 },
   windows: {
     present: { offsetSec: 0.0, width: 720, height: 480, enabled: true },
-    past: { enabled: false },
+    past: { offsetSec: -2.0, width: 340, height: 340, enabled: true },
     future: {
       offsetSec: 4.0,
       width: 360,

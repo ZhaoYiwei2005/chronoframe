@@ -157,24 +157,24 @@ describe('window launching', { concurrency: false }, () => {
     }), [[720, 480], [260, 260], [340, 380]]);
   });
 
-  test('skips disabled PAST and uses 360x340 FUTURE for level-3', () => {
-    assert.deepEqual(launchAllWindows('level-3'), { opened: ['present', 'future'], blocked: [] });
-    assert.deepEqual(calls.map((call) => call.name), ['chronoframe-present', 'chronoframe-future']);
+  test('opens PAST (340x340) and FUTURE (360x340) for level-3', () => {
+    assert.deepEqual(launchAllWindows('level-3'), { opened: ['present', 'past', 'future'], blocked: [] });
+    assert.deepEqual(calls.map((call) => call.name), ['chronoframe-present', 'chronoframe-past', 'chronoframe-future']);
     assert.deepEqual(calls.map((call) => {
       assertContained(call);
       const { width, height } = geometry(call);
       return [width, height];
-    }), [[720, 480], [360, 340]]);
+    }), [[720, 480], [340, 340], [360, 340]]);
   });
 
-  test('skips disabled PAST and uses 160x260 FUTURE spyglass for level-4', () => {
-    assert.deepEqual(launchAllWindows('level-4'), { opened: ['present', 'future'], blocked: [] });
-    assert.deepEqual(calls.map((call) => call.name), ['chronoframe-present', 'chronoframe-future']);
+  test('opens PAST (340x340) and FUTURE spyglass (160x260) for level-4', () => {
+    assert.deepEqual(launchAllWindows('level-4'), { opened: ['present', 'past', 'future'], blocked: [] });
+    assert.deepEqual(calls.map((call) => call.name), ['chronoframe-present', 'chronoframe-past', 'chronoframe-future']);
     assert.deepEqual(calls.map((call) => {
       assertContained(call);
       const { width, height } = geometry(call);
       return [width, height];
-    }), [[720, 480], [160, 260]]);
+    }), [[720, 480], [340, 340], [160, 260]]);
   });
 
   test('reports partial blocking and still attempts all three windows', () => {

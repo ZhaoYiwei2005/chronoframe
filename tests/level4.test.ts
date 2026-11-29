@@ -36,10 +36,10 @@ function makeWindow(
 }
 
 describe('Level 4: Quantum Strike', () => {
-  test('registers level-4 with PAST disabled and narrow 160x260 +2.5s FUTURE spyglass', () => {
+  test('registers level-4 with PAST enabled and narrow 160x260 +2.5s FUTURE spyglass', () => {
     assert.ok(LEVELS.some((l) => l.id === 'level-4'));
     assert.equal(getLevelById('level-4').id, 'level-4');
-    assert.equal(isWindowEnabled(level4, 'past'), false);
+    assert.equal(isWindowEnabled(level4, 'past'), true);
     assert.equal(isWindowEnabled(level4, 'present'), true);
     assert.equal(isWindowEnabled(level4, 'future'), true);
     assert.equal(getTimelineOffset(level4, 'future'), 2.5);
