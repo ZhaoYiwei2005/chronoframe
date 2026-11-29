@@ -76,8 +76,12 @@ wait in A, then cross B right after.
   *decides* something.
 - **Same result in every window.** Each pair's outcome comes from a seed; the observation event stores
   which pair was collapsed and to what. PRESENT and FUTURE always agree.
-- **Keep Echo out of the frame while FUTURE is up.** The frame's area is real at +2.5s, so missiles in it
-  hit 2.5s early. Echo waits at spawn or on the pad while observing.
+- **FUTURE is a cursed lens (pink).** If any part of Echo is inside the FUTURE frame, Echo dies at once.
+  Without this you could stretch FUTURE over the whole level and play inside it, seeing every collapsed
+  missile in red. Now FUTURE is only for looking ahead: observe, move it away, then cross. In code:
+  `windows.future.cursed: true` in `level4.ts`. The frame shows a "CURSED · KEEP OUT" badge, and PRESENT
+  tints the overlapped area pink. If PRESENT is clicked on top of FUTURE, that area belongs to PRESENT
+  and is safe.
 - **No sensor or gates needed.** The missile stream itself is the barrier.
 
 ## Engine/UI needs

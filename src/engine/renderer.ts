@@ -6,6 +6,7 @@
 
 import {
   getTimelineOffset,
+  isWindowCursed,
   isWindowEnabled,
   LevelConfig,
   QuantumZoneConfig,
@@ -14,7 +15,7 @@ import {
 } from '../shared/types';
 import { EchoState, WindowBounds, WorldSnapshot } from '../shared/protocol';
 import { getOverlapRect } from '../sync/overlap';
-import { ECHO_HEIGHT, ECHO_WIDTH, PALETTES, TimelinePalette } from './constants';
+import { ECHO_HEIGHT, ECHO_WIDTH, getWindowPalette, TimelinePalette } from './constants';
 import {
   EvaluatedBridge,
   EvaluatedGate,
@@ -453,7 +454,7 @@ function drawGates(
     } else {
       const sign = modeOffsetSec >= 0 ? '+' : '';
       const label = mode === 'future' ? `OPEN (${sign}${modeOffsetSec.toFixed(1)}s)` : 'OPEN';
-      drawPillBadge(ctx, badgeCenterX, badgeBottomY, label, mode === 'future' ? '#7c3aed' : '#059669');
+      drawPillBadge(ctx, badgeCenterX, badgeBottomY, label, mode === 'future' ? palette.accent : '#059669');
     }
   }
   ctx.restore();
@@ -1063,7 +1064,20 @@ function drawViewportChrome(
 
       const localX = overlap.x - myBounds.viewportX;
       const localY = overlap.y - myBounds.viewportY;
-      const otherPalette = PALETTES[otherMode];
+      const otherPalette = getWindowPalette(level, otherMode);
+
+      if (isWindowCursed(level, otherMode)) {
+        // Cursed lens: tint the overlap so the death zone is visible from this window too
+        ctx.fillStyle = 'rgba(236, 72, 153, 0.16)';
+        ctx.fillRect(localX, localY, overlap.w, overlap.h);
+        if (overlap.w >= 70 && overlap.h >= 26) {
+          ctx.font = '600 10px ui-monospace, SFMono-Regular, Menlo, monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'top';
+          ctx.fillStyle = otherPalette.platformStroke;
+          ctx.fillText('CURSED: KEEP OUT', localX + overlap.w / 2, localY + 8);
+        }
+      }
 
       ctx.strokeStyle = otherPalette.accent;
       ctx.lineWidth = 1.5;
@@ -1078,6 +1092,11 @@ function drawViewportChrome(
   ctx.lineWidth = 2;
   ctx.strokeRect(1, 1, Math.max(0, myBounds.width - 2), Math.max(0, myBounds.height - 2));
   ctx.restore();
+
+  // Cursed lens warning badge (bottom centre of the cursed window itself)
+  if (mode !== 'present' && isWindowCursed(level, mode)) {
+    drawPillBadge(ctx, myBounds.width / 2, myBounds.height - 10, 'CURSED · KEEP OUT', palette.accent);
+  }
 }
 
 export function renderFrame(
@@ -1101,7 +1120,7 @@ export function renderFrame(
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  const palette = PALETTES[mode];
+  const palette = getWindowPalette(level, mode);
   const modeOffsetSec = getTimelineOffset(level, mode);
   const pastOffsetAbsSec = Math.abs(getTimelineOffset(level, 'past'));
   const localT = snapshot.worldTime + modeOffsetSec;

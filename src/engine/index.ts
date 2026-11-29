@@ -1,4 +1,4 @@
-export { ECHO_HEIGHT, ECHO_WIDTH, PALETTES, PHYSICS } from './constants';
+export { CURSED_FUTURE_PALETTE, ECHO_HEIGHT, ECHO_WIDTH, getWindowPalette, PALETTES, PHYSICS } from './constants';
 export type { TimelinePalette } from './constants';
 export { evaluateWorld } from './timeline';
 export type {

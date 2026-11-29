@@ -9,7 +9,9 @@ import {
 import { LEVELS, getLevelById } from '../src/levels';
 import { level4 } from '../src/levels/level4';
 import { type InputState, type WindowBounds } from '../src/shared/protocol';
-import { getTimelineOffset, isWindowEnabled, type TimelineMode } from '../src/shared/types';
+import { getTimelineOffset, isWindowCursed, isWindowEnabled, type TimelineMode } from '../src/shared/types';
+import { level3 } from '../src/levels/level3';
+import { CURSED_FUTURE_PALETTE, getWindowPalette, PALETTES } from '../src/engine';
 import { EMPTY_INPUT } from '../src/sync/input';
 import { FIXED_STEP_SECONDS } from '../src/sync/viewportLoop';
 import { resolveTimelineAt } from '../src/sync/overlap';
@@ -242,5 +244,98 @@ describe('Level 4: Quantum Strike', () => {
           visited.has('l4-tut-5')
       );
     }
+  });
+
+  describe('cursed FUTURE lens', () => {
+    function runTicks(
+      level: typeof level4,
+      windows: Partial<Record<TimelineMode, WindowBounds>>,
+      ticks: number,
+      input: InputState = EMPTY_INPUT
+    ) {
+      const state = createPhysicsState();
+      let snap = createInitialSnapshot(level, ANCHOR);
+      let died = false;
+      for (let i = 0; i < ticks; i++) {
+        snap = stepPhysics(snap, level, input, windows, FIXED_STEP_SECONDS, state, resolveTimelineAt, () => 0.1);
+        if (snap.echo.dead) {
+          died = true;
+          break;
+        }
+      }
+      return { snap, died };
+    }
+
+    test('Level 4 FUTURE is cursed and drawn pink; other levels keep purple', () => {
+      assert.equal(isWindowCursed(level4, 'future'), true);
+      assert.equal(isWindowCursed(level4, 'past'), false);
+      assert.equal(isWindowCursed(level3, 'future'), false);
+      assert.equal(getWindowPalette(level4, 'future'), CURSED_FUTURE_PALETTE);
+      assert.equal(getWindowPalette(level3, 'future'), PALETTES.future);
+      assert.equal(getWindowPalette(level4, 'present'), PALETTES.present);
+    });
+
+    test('covering the whole level with FUTURE kills Echo at once (no playing inside FUTURE)', () => {
+      const { died } = runTicks(
+        level4,
+        {
+          present: makeWindow('present', 0, 0, 720, 480, 100),
+          future: makeWindow('future', 0, 0, 720, 480, 200),
+        },
+        2
+      );
+      assert.equal(died, true);
+    });
+
+    test('walking into FUTURE kills Echo; standing next to it does not', () => {
+      // FUTURE sits on the floor just right of spawn (Echo spans x 45..71)
+      const windows = {
+        present: makeWindow('present', 0, 0, 720, 480, 100),
+        future: makeWindow('future', 120, 140, 160, 260, 200),
+      };
+      const idle = runTicks(level4, windows, 60);
+      assert.equal(idle.died, false, 'Echo next to FUTURE is safe');
+
+      const walking = runTicks(level4, windows, 60, { ...EMPTY_INPUT, right: true });
+      assert.equal(walking.died, true, 'Echo walking into FUTURE dies');
+      assert.ok(walking.snap.echo.x + 26 > 120 && walking.snap.echo.x < 125, 'dies right at the edge');
+    });
+
+    test('grazing the frame by a couple of pixels is forgiven', () => {
+      // FUTURE's left edge 2px inside Echo's right edge (71)
+      const { died } = runTicks(
+        level4,
+        {
+          present: makeWindow('present', 0, 0, 720, 480, 100),
+          future: makeWindow('future', 69, 140, 160, 260, 200),
+        },
+        30
+      );
+      assert.equal(died, false);
+    });
+
+    test('PRESENT focused on top of FUTURE owns that area, so it is not cursed there', () => {
+      const { died } = runTicks(
+        level4,
+        {
+          present: makeWindow('present', 0, 0, 720, 480, 300),
+          future: makeWindow('future', 0, 140, 160, 260, 200),
+        },
+        30
+      );
+      assert.equal(died, false);
+    });
+
+    test('a non-cursed FUTURE (Level 3) can still cover Echo safely', () => {
+      const { died } = runTicks(
+        level3 as typeof level4,
+        {
+          present: makeWindow('present', 0, 0, 720, 480, 100),
+          future: makeWindow('future', 0, 140, 360, 340, 200),
+        },
+        30
+      );
+      assert.equal(died, false);
+    });
   });
 });

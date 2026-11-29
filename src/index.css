@@ -19,6 +19,8 @@
   --color-present-soft: rgba(20, 184, 166, 0.14);
   --color-future: #7c3aed;
   --color-future-soft: rgba(139, 92, 246, 0.14);
+  --color-cursed: #db2777;
+  --color-cursed-soft: rgba(236, 72, 153, 0.14);
   --color-danger: #e11d48;
   --font-ui: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;

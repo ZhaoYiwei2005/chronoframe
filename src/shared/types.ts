@@ -63,6 +63,11 @@ export interface TimelineWindowConfig {
   height?: number;
   /** False if this window is offline for the level (e.g. PAST in Level 3). Defaults to true. */
   enabled?: boolean;
+  /**
+   * Cursed lens (pink): Echo dies the moment any part of them is inside this window's
+   * area. The window can still be used to look ahead, but not to play inside.
+   */
+  cursed?: boolean;
 }
 
 export interface LaserSequenceConfig {
@@ -165,4 +170,11 @@ export function isWindowEnabled(
   mode: TimelineMode
 ): boolean {
   return level?.windows?.[mode]?.enabled !== false;
+}
+
+export function isWindowCursed(
+  level: Pick<LevelConfig, 'windows'> | null | undefined,
+  mode: TimelineMode
+): boolean {
+  return isWindowEnabled(level, mode) && level?.windows?.[mode]?.cursed === true;
 }
