@@ -2,7 +2,7 @@
  * [Person 3 — feat/levels]
  * Level 5: "Balloons!" — three-floor finale from the team sketch (docs/levels/level5.md).
  * Floor 1: switch B starts platform A and a 5s ladder; hop onto A's FUTURE copy to make it.
- * Floor 2: hold the balloon box on plate D for 15s, then PAST (-15s) keeps gate F open for 15s.
+ * Floor 2: hold the balloon box on plate D for 10s, then PAST (-10s) keeps gate F open for 10s.
  * Floor 3: FUTURE (+2s) sees the box reach plate E early (laser I off for good, lasers H start),
  * then previews the safe bay. Switch 9 opens the portal and sends A back; PAST keeps a copy of A
  * at the far side for the final jump.
@@ -26,7 +26,7 @@ export const level5: LevelConfig = {
   portalOpenOnSwitch: 'sw-9',
   windows: {
     present: { offsetSec: 0.0, width: 720, height: 700, enabled: true },
-    past: { offsetSec: -15.0, width: 200, height: 150, enabled: true },
+    past: { offsetSec: -10.0, width: 200, height: 150, enabled: true },
     future: { offsetSec: 2.0, width: 240, height: 140, enabled: true },
   },
   platforms: [
@@ -69,7 +69,7 @@ export const level5: LevelConfig = {
   ],
   switches: [
     { id: 'sw-b', kind: 'jump', x: 210, y: 520, w: 30, h: 10, color: ORANGE },
-    { id: 'sw-9', kind: 'floor', x: 660, y: 186, w: 20, h: 4, color: GOLD },
+    { id: 'sw-9', kind: 'floor', x: 405, y: 186, w: 20, h: 4, color: GOLD },
   ],
   ladders: [
     { id: 'ladder-5', x: 478, y: 400, w: 24, h: 210, appearOnSwitch: 'sw-b', lifetimeSec: 5, color: ORANGE },
@@ -95,7 +95,7 @@ export const level5: LevelConfig = {
       initialLockSec: 0,
       firstMoveSec: 2.0,
       moveSec: 1.0,
-      holdSec: 1.0,
+      holdSec: 0.6,
       rounds: 3,
       startOnPlate: 'plate-e',
       offOnSwitch: 'sw-9',
@@ -142,26 +142,26 @@ export const level5: LevelConfig = {
       id: 'l5-tut-5',
       trigger: 'BOX_ON_PLATE',
       message:
-        'Stand on the box for 15s. Then drag PAST (-15s) over D (not E) and FUTURE over plate E, and step off.',
+        'Stand on the box for 10s. Then drag PAST (-10s) over D (not E) and FUTURE over plate E, and step off.',
       highlightWindow: 'past',
     },
     {
       id: 'l5-tut-6',
       trigger: 'BOX_RELEASED',
-      message: 'PAST still shows the box on D: gate F stays open for 15s. Climb through F! FUTURE sees it hit E early.',
+      message: 'PAST still shows the box on D: gate F stays open for 10s. Climb through F! FUTURE sees it hit E early.',
       highlightWindow: 'past',
     },
     {
       id: 'l5-tut-7',
       trigger: 'PLATE_LATCHED',
-      message: 'Laser I is off and lasers H started! Lift FUTURE above Echo to see the next safe bay. Switch 9 is at the far right.',
+      message: 'Laser I is off and lasers H started! Lift FUTURE above Echo to see the next safe bay. Switch 9 is in the last bay.',
       highlightWindow: 'future',
     },
     {
       id: 'l5-tut-8',
       trigger: 'PORTAL_OPENED',
       message:
-        "Back down through F before PAST's 15s run out, drop to the bottom left, then PAST over A's old spot: jump A, A, portal!",
+        "Back down through F before PAST's 10s run out, drop to the bottom left, then PAST over A's old spot: jump A, A, portal!",
       highlightWindow: 'past',
     },
     {

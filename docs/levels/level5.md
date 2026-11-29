@@ -1,6 +1,6 @@
 # Level 05: Balloons!
 
-**Teaches:** everything together. PAST holds a state for 15s, FUTURE skips 2s, and both windows are in use at once.
+**Teaches:** everything together. PAST holds a state for 10s, FUTURE skips 2s, and both windows are in use at once.
 **Status:** Playable (`src/levels/level5.ts`), from the team sketch. `tests/level5.test.ts` plays it through in the real
 engine, and checks that it fails without FUTURE on floor 1 and on floor 3.
 **Controls:** move A/D, jump W/↑/Space, **hold ↑ (or W/Space) on a ladder to climb** (step sideways to let go),
@@ -15,20 +15,18 @@ plate D is fast-forwarded in the demo.
 | Window | Offset | Available | Size | Used for |
 |---|---|---|---|---|
 | PRESENT | 0.0s | infinite | 720×700 (tall: all three floors) | – |
-| PAST | **−15.0s** | infinite | **200×150** | holding the box on D (keeps gate F open); keeping A at 4 for the exit |
+| PAST | **−10.0s** | infinite | **200×150** | holding the box on D (keeps gate F open); keeping A at 4 for the exit |
 | FUTURE | **+2.0s** | infinite | **240×140** | A's copy on floor 1; the box reaching E early; previewing lasers H |
 
 - Windows are small, so PAST can cover D without E, and FUTURE can cover E without D. Resizing a window bigger is still
   possible (max lens size isn't built yet).
 - FUTURE can't be cursed here: floor 1 needs Echo standing on A's FUTURE copy.
-- **Why −15s (not −10s):** with switch 9 at the far right of floor 3, the trip alone (laser I 2s + run to the switch
-  ~3.2s + run back and drop through F ~3.9s) is about 9s before any lasers, so 10s of PAST was impossible.
 
 ## Rules this level adds
 
 - **Pressure plates** (D, E) are pressed while the balloon box sits on them. Only the box counts: Echo has no copy in
   PAST or FUTURE, objects do.
-- **A plate counts in whichever window covers it.** PAST over D: gate F reads D as it was 15s ago. FUTURE over E: laser I
+- **A plate counts in whichever window covers it.** PAST over D: gate F reads D as it was 10s ago. FUTURE over E: laser I
   reads E as it will be in 2s.
 - **Balloon box (G):** E/F picks it up at 6 and drops it on D (it can only be dropped on D). While Echo is on it or right
   beside it, it stays; **step away sideways and it floats** from D up to E in 4s, then stays there pressing E.
@@ -48,8 +46,8 @@ plate D is fast-forwarded in the demo.
 ## Side view (numbers = sketch)
 
 ```
-          I   H: 5 laser bays                 switch 9 at the far right
- 3F  ^^^ F ┃ ┆ 1 ┆ 2 ┆ 3 ┆ 4 ┆ 5 ┆                 ⑨
+          I   H: 5 laser bays              (switch 9 in the exit bay)
+ 3F  ^^^ F ┃ ┆ 1 ┆ 2 ┆ 3 ┆ 4 ┆ 5:⑨ ┆
      ════╗══════[E⑧]═══════════════════════════════
          ║ ladder         🎈 box G
  2F  ═ ⁞ ╩═^^═⑩[D⑦]════[box ⑥]═══ C ⚑SAVE
@@ -68,26 +66,25 @@ plate D is fast-forwarded in the demo.
 
 **Floor 2: the balloon box (PAST)**
 4. Touch the SAVE flag, jump back over hole C. Pick up the box at 6, drop it on plate D (7) and stand on it for
-   **at least 15s**. Keep PAST off D while you do this: Echo would be standing on PAST's copy of the box, which isn't
+   **at least 10s**. Keep PAST off D while you do this: Echo would be standing on PAST's copy of the box, which isn't
    there yet.
 5. Put PAST over D (only the bottom of the shaft, not E) and FUTURE over E and the tops of the lasers.
-6. Step off. The box floats up and D is empty in PRESENT, but PAST still shows the box on D for 15s, so **F stays
-   open for 15s**. Jump the spikes left of D and climb through F.
+6. Step off. The box floats up and D is empty in PRESENT, but PAST still shows the box on D for 10s, so **F stays
+   open for 10s**. Jump the spikes left of D and climb through F.
 
 **Floor 3: laser I and lasers H (FUTURE)**
 7. FUTURE sees the box reach E (8) after 2s instead of 4s, so laser I turns off 2s early and lasers H start.
 8. Step past laser I, then raise FUTURE above Echo's head. Lasers H (5 bays, 40px): enter while bays 1–4 are off (2.0s),
-   hold 1 (1.0s, one of bays 2–4 safe), move (1.0s), hold 2 (1.0s), then 1.0s to get through the exit bay (after that
-   only the exit bay is safe). FUTURE shows each safe bay ("R2 SAFE: SLOT #n") before it fires. Safe bays are random on every
+   hold 1 (0.6s, one of bays 2–4 safe), move (1.0s), hold 2 (0.6s), then 1.0s to reach the exit bay (after that only
+   the exit bay is safe). FUTURE shows each safe bay ("R2 SAFE: SLOT #n") before it fires. Safe bays are random on every
    attempt.
-9. Run on to switch 9 at the far right of floor 3: it opens portal 12, turns lasers H off, shuts gate C and sends A back
-   to 1 (80 px/s, about 2s).
+9. Switch 9 in the exit bay: opens portal 12, turns lasers H off, shuts gate C and sends A back to 1 (80 px/s, about 2s).
 
 **Return and exit (PAST)**
-10. Run all the way back and drop through F before PAST's 15s run out (an "F OPEN 6.2s (PAST)" timer shows under F). PAST still
+10. Run back and drop through F before PAST's 10s run out (an "F OPEN 6.2s (PAST)" timer shows under F). PAST still
     shows the box at D (point 10).
 11. Drop through the gap in floor 2 down to 11. PRESENT's A is already back at 1.
-12. Move PAST over 4: A was still there 15s ago (until 15s after switch 9). Jump 11 → A at 1 (PRESENT) → A at 4 (PAST)
+12. Move PAST over 4: A was still there 10s ago (until 10s after switch 9). Jump 11 → A at 1 (PRESENT) → A at 4 (PAST)
     → right block → portal 12.
 
 ## Timings (scripted player in the real engine, `tests/level5.test.ts`)
@@ -95,15 +92,14 @@ plate D is fast-forwarded in the demo.
 | Part | Numbers | Without windows | With windows |
 |---|---|---|---|
 | A + ladder 5 | A 32 px/s; ladder lasts 5s; climb 260 px/s | reach the block after the ladder crumbles ❌ | up 4.2s after B (0.8s spare) ✅ |
-| Box on D | hold ≥ 15s | – | 16.2s |
+| Box on D | hold ≥ 10s | – | 11.2s |
 | Box D → E, laser I | 4s | laser I off at 4s | 2.0s (FUTURE) |
-| Lasers H | exit opens 5.0s after laser I; switch 9 at the far right | – | switch 9 at 9.6s |
-| Gate F | open 15s after stepping off (PAST over D) | shuts at once | through at 13.4s (1.6s spare) ✅; without FUTURE: stuck on the closed hatch ❌ |
-| A for the exit | PAST copy stays at 4 until switch 9 + 15s | can't reach 12 | portal at 18.8s ✅ |
+| Lasers H | exit bay reachable 4.2s after laser I | – | switch 9 at 7.0s |
+| Gate F | open 10s after stepping off (PAST over D) | shuts at once | through at 8.9s (1.1s spare) ✅; without FUTURE: stuck on the closed hatch ❌ |
+| A for the exit | PAST copy stays at 4 until switch 9 + 10s | can't reach 12 | portal at 14.3s ✅ |
 
-A human will be slower than the script; if it feels too tight, the easiest knobs are the ladder's `lifetimeSec`, the
-laser `holdSec` (shorter = more slack) and PAST's `offsetSec` in `level5.ts`. Going much looser makes FUTURE's 2s
-skip unnecessary (without it the script is only 0.4s too slow).
+A human will be slower than the script; if it feels too tight, the easiest knobs are the ladder's `lifetimeSec` and
+the laser `holdSec` in `level5.ts`.
 
 ## How it's built
 
