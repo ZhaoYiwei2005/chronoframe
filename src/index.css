@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Opt-in "Fragments of Memory" UI: utilities apply only under <html data-ui-theme="fragments">. */
+@custom-variant fragments (&:where([data-ui-theme="fragments"], [data-ui-theme="fragments"] *));
+
 /*
  * [Person 4 — feat/ui-story] Light Minimalist Frosted-Glass Design Tokens
  * Styled after ui-design.mp4 ("One World. Three Moments.")
@@ -61,6 +64,167 @@ body,
 
 .cf-float {
   animation: cf-float 4s ease-in-out infinite;
+}
+
+/*
+ * ---------------------------------------------------------------------------
+ * Fragments of Memory (opt-in). Everything below is scoped to the Fragments
+ * selector; Classic keeps the tokens and surfaces above unchanged.
+ * ---------------------------------------------------------------------------
+ */
+:root[data-ui-theme="fragments"] {
+  --color-base: #353943;
+  --color-base-alt: #282c34;
+  --color-surface: rgba(41, 43, 51, 0.82);
+  --color-surface-strong: rgba(35, 37, 45, 0.94);
+  --color-line: rgba(255, 231, 198, 0.27);
+  --color-line-strong: rgba(255, 239, 216, 0.59);
+  --color-ink: #fff6eb;
+  --color-ink-muted: #d9cfc4;
+  --color-past: #f2ba83;
+  --color-past-soft: rgba(244, 161, 79, 0.19);
+  --color-present: #f3d7af;
+  --color-present-soft: rgba(240, 217, 186, 0.13);
+  --color-future: #b3d4f5;
+  --color-future-soft: rgba(93, 157, 228, 0.22);
+  --color-danger: #ff806e;
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-display: Baskerville, Georgia, serif;
+  color-scheme: dark;
+  background: #393c46;
+}
+
+[data-ui-theme="fragments"] body,
+[data-ui-theme="fragments"] #root {
+  background: #393c46;
+}
+
+[data-ui-theme="fragments"] .cf-glass {
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(17, 19, 25, 0.28);
+}
+
+[data-ui-theme="fragments"] .cf-glass-strong {
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 8px 24px rgba(17, 19, 25, 0.28);
+}
+
+[data-ui-theme="fragments"] :focus-visible {
+  outline: 2px solid #fff0d8;
+  outline-offset: 2px;
+}
+
+/* Launch Hub scene: a separate surface, so a centred cover image is fine here. */
+[data-ui-theme="fragments"] .cf-hub {
+  background-color: #393c46;
+  background-image:
+    radial-gradient(ellipse at 50% 45%, rgba(40, 44, 52, 0.05) 0%, rgba(40, 44, 52, 0.55) 100%),
+    var(--cf-fragments-sky, none);
+  background-position: center;
+  background-size: cover;
+}
+
+[data-ui-theme="fragments"] .cf-hub-title {
+  font-family: var(--font-display);
+  /* Spec proposes clamp(32px, 5vw, 64px); reduced so the 11-letter title fits inside the Hub card. */
+  font-size: clamp(28px, 3.4vw, 44px);
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  line-height: 1.05;
+}
+
+/* Game window strip: 32px, absolute over the canvas, 1px inner bottom border. */
+[data-ui-theme="fragments"] .cf-frag-header {
+  height: 32px;
+  padding: 0 12px;
+  gap: 8px;
+  color: var(--color-ink);
+  box-shadow: inset 0 -1px 0 var(--color-line);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+[data-ui-theme="fragments"] .cf-frag-header--past { background: rgba(94, 60, 45, 0.74); }
+[data-ui-theme="fragments"] .cf-frag-header--present { background: rgba(55, 53, 60, 0.74); }
+[data-ui-theme="fragments"] .cf-frag-header--future { background: rgba(54, 71, 98, 0.74); }
+[data-ui-theme="fragments"] .cf-frag-header--cursed { background: rgba(112, 38, 74, 0.78); }
+
+[data-ui-theme="fragments"] .cf-frag-header__lead {
+  gap: 10px;
+  min-width: 0;
+}
+
+[data-ui-theme="fragments"] .cf-frag-dots {
+  display: inline-flex;
+  gap: 4px;
+}
+
+[data-ui-theme="fragments"] .cf-frag-dots > span {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+}
+
+[data-ui-theme="fragments"] .cf-frag-dots > span:nth-child(1) { background: #f26c5b; }
+[data-ui-theme="fragments"] .cf-frag-dots > span:nth-child(2) { background: #edb443; }
+[data-ui-theme="fragments"] .cf-frag-dots > span:nth-child(3) { background: #72af78; }
+
+[data-ui-theme="fragments"] .cf-frag-header__level {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+}
+
+[data-ui-theme="fragments"] .cf-frag-header__title {
+  white-space: nowrap;
+  font-family: var(--font-display);
+  font-size: 13px;
+  line-height: 1;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+[data-ui-theme="fragments"] .cf-frag-header__offset {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: none;
+  letter-spacing: 0.08em;
+  color: var(--color-ink-muted);
+}
+
+[data-ui-theme="fragments"] .cf-frag-header__clock {
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink);
+}
+
+@media (max-width: 460px) {
+  [data-ui-theme="fragments"] .cf-frag-header__level { display: none; }
+}
+
+@media (max-width: 220px) {
+  [data-ui-theme="fragments"] .cf-frag-header {
+    height: 24px;
+    padding: 0 4px;
+    gap: 4px;
+  }
+  [data-ui-theme="fragments"] .cf-frag-dots { display: none; }
+  [data-ui-theme="fragments"] .cf-frag-header__title {
+    font-size: 10px;
+    letter-spacing: 0.05em;
+  }
+  [data-ui-theme="fragments"] .cf-frag-header__offset { font-size: 9px; letter-spacing: 0; }
+  [data-ui-theme="fragments"] .cf-frag-header__clock { font-size: 9px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

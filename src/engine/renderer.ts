@@ -30,6 +30,135 @@ import {
   EvaluatedBox,
 } from './timeline';
 
+/** Non-palette paint colours. CLASSIC_INK holds the original literals. */
+export interface RenderInk {
+  badgeFill: string;
+  badgeText: string;
+  badgeTrack: string;
+  ghostStroke: string;
+  ghostText: string;
+  portalGhostStroke: string;
+  portalGhostText: string;
+  portalLabel: string;
+  portalCountdown: string;
+  slotGuide: string;
+  slotIdle: string;
+  slotIdleLed: string;
+  safe: string;
+  safeText: string;
+  safeLed: string;
+  safeFill: string;
+  safeStroke: string;
+  zoneLabel: string;
+  warningRgb: string;
+  quantumRealRgb: string;
+  quantumAltRgb: string;
+  quantumGuideRgb: string;
+  instruction: string;
+  hintAccent: string;
+  mechanismNeutral: string;
+  mechanismGhost: string;
+  switchIdleFill: string;
+  checkpointIdle: string;
+  checkpointIdleText: string;
+  checkpointReachedText: string;
+  lockedPortalStroke: string;
+}
+
+export const CLASSIC_INK: RenderInk = {
+  badgeFill: 'rgba(255, 255, 255, 0.92)',
+  badgeText: '#0f172a',
+  badgeTrack: 'rgba(15, 23, 42, 0.12)',
+  ghostStroke: 'rgba(71, 85, 105, 0.42)',
+  ghostText: 'rgba(71, 85, 105, 0.72)',
+  portalGhostStroke: 'rgba(100, 116, 139, 0.45)',
+  portalGhostText: 'rgba(100, 116, 139, 0.8)',
+  portalLabel: '#4c1d95',
+  portalCountdown: '#7c3aed',
+  slotGuide: 'rgba(71, 85, 105, 0.25)',
+  slotIdle: '#64748b',
+  slotIdleLed: '#94a3b8',
+  safe: '#059669',
+  safeText: '#047857',
+  safeLed: '#10b981',
+  safeFill: 'rgba(16, 185, 129, 0.14)',
+  safeStroke: 'rgba(16, 185, 129, 0.65)',
+  zoneLabel: '#334155',
+  warningRgb: '217, 119, 6',
+  quantumRealRgb: '225, 29, 72',
+  quantumAltRgb: '59, 130, 246',
+  quantumGuideRgb: '59, 130, 246',
+  instruction: '#1e293b',
+  hintAccent: '#0f172a',
+  mechanismNeutral: '#475569',
+  mechanismGhost: 'rgba(100, 116, 139, 0.35)',
+  switchIdleFill: '#ffffff',
+  checkpointIdle: '#94a3b8',
+  checkpointIdleText: '#64748b',
+  checkpointReachedText: '#15803d',
+  lockedPortalStroke: 'rgba(100, 116, 139, 0.6)',
+};
+
+/**
+ * Optional art layer (Fragments of Memory). Every hook paints in the same translated
+ * world space with the same evaluated state; returning false/null keeps the Classic shape.
+ * Hooks never change geometry, hitboxes or timing.
+ */
+export interface RenderSkin {
+  /** Set when a hook throws; later frames render Classic until the skin is recreated. */
+  failed: boolean;
+  ink: RenderInk;
+  palette(level: LevelConfig, mode: TimelineMode): TimelinePalette;
+  /** Replaces the grid; `view` is the visible world rectangle of this window. */
+  drawBackdrop(ctx: CanvasRenderingContext2D, level: LevelConfig, mode: TimelineMode, view: Rect): boolean;
+  drawPlatforms(ctx: CanvasRenderingContext2D, platforms: Rect[], palette: TimelinePalette, mode: TimelineMode): boolean;
+  drawSpikes(ctx: CanvasRenderingContext2D, spikes: Rect[], palette: TimelinePalette): boolean;
+  drawDeck(ctx: CanvasRenderingContext2D, deck: Rect, palette: TimelinePalette, mode: TimelineMode, urgent: boolean): boolean;
+  /**
+   * Housing plus its lens (lit by laser.state). Returns the housing's top Y so badges clear it,
+   * or null for the Classic housing and LED.
+   */
+  drawLaserEmitter(ctx: CanvasRenderingContext2D, laser: EvaluatedLaser, palette: TimelinePalette): number | null;
+  drawLaserBeam(ctx: CanvasRenderingContext2D, laser: EvaluatedLaser, palette: TimelinePalette, worldTime: number): boolean;
+  /** Gantry plus per-slot apertures (lit from slot state). Returns its top Y, or null for Classic. */
+  drawSequenceGantry(ctx: CanvasRenderingContext2D, seq: EvaluatedLaserSequence, palette: TimelinePalette): number | null;
+  /** Fill of one active or safe bay between its top and floor; labels stay with the renderer. */
+  drawSequenceBay(
+    ctx: CanvasRenderingContext2D,
+    slot: EvaluatedLaserSequence['slots'][number],
+    top: number,
+    floorY: number,
+    state: 'active' | 'safe',
+    worldTime: number
+  ): boolean;
+  /** Launcher socket in the Classic 22×20 turret area. */
+  drawQuantumTurret(ctx: CanvasRenderingContext2D, x: number, y: number): boolean;
+  /** One evaluated quantum hazard (skimmer, falling strike or blast), including its trail. */
+  drawQuantumHazard(ctx: CanvasRenderingContext2D, hazard: EvaluatedQuantumHazard): boolean;
+  drawPortal(ctx: CanvasRenderingContext2D, portal: Rect, worldTime: number): boolean;
+  drawEcho(ctx: CanvasRenderingContext2D, echo: EchoState, worldTime: number): boolean;
+}
+
+/** Runs one art hook behind a guard; any throw retires the skin and restores canvas state. */
+function paintArt<T>(
+  ctx: CanvasRenderingContext2D,
+  art: RenderSkin | null,
+  fallback: T,
+  paint: (skin: RenderSkin) => T
+): T {
+  if (!art || art.failed) return fallback;
+  ctx.save();
+  try {
+    return paint(art);
+  } catch (err) {
+    art.failed = true;
+    console.warn('[chronoframe] Fragments art failed; falling back to Classic rendering.', err);
+    return fallback;
+  } finally {
+    ctx.restore();
+  }
+}
+
 function drawPillBadge(
   ctx: CanvasRenderingContext2D,
   centerX: number,
@@ -37,7 +166,8 @@ function drawPillBadge(
   text: string,
   accentColor: string,
   progress?: number,
-  compact = false
+  compact = false,
+  ink: RenderInk = CLASSIC_INK
 ): void {
   ctx.save();
   ctx.font = compact
@@ -50,7 +180,7 @@ function drawPillBadge(
   const x = centerX - boxW / 2;
   const y = bottomY - boxH;
 
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.fillStyle = ink.badgeFill;
   ctx.strokeStyle = accentColor;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
@@ -58,7 +188,7 @@ function drawPillBadge(
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = '#0f172a';
+  ctx.fillStyle = ink.badgeText;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, centerX, y + (compact ? 8 : 9));
@@ -68,7 +198,7 @@ function drawPillBadge(
     const barY = y + (compact ? 15 : 17);
     const barW = boxW - (compact ? 10 : 12);
     const clamped = Math.max(0, Math.min(1, progress));
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.12)';
+    ctx.fillStyle = ink.badgeTrack;
     ctx.fillRect(barX, barY, barW, 3);
     ctx.fillStyle = accentColor;
     ctx.fillRect(barX, barY, barW * clamped, 3);
@@ -210,7 +340,10 @@ function drawMovingPlatforms(
   ctx: CanvasRenderingContext2D,
   movingPlatforms: EvaluatedMovingPlatform[],
   worldTime: number,
-  palette: TimelinePalette
+  palette: TimelinePalette,
+  mode: TimelineMode = 'present',
+  art: RenderSkin | null = null,
+  ink: RenderInk = CLASSIC_INK
 ): void {
   ctx.save();
   for (const mp of movingPlatforms) {
@@ -226,24 +359,26 @@ function drawMovingPlatforms(
     ctx.setLineDash([]);
     ctx.restore();
 
-    // Platform shuttle deck
-    ctx.shadowColor = palette.accent;
-    ctx.shadowBlur = 10;
-    ctx.fillStyle = palette.bridgeFill;
-    ctx.beginPath();
-    ctx.roundRect(mp.x, mp.y, mp.w, mp.h, 4);
-    ctx.fill();
-    ctx.shadowBlur = 0;
+    // Platform shuttle deck (evaluated position this frame)
+    if (!paintArt(ctx, art, false, (skin) => skin.drawDeck(ctx, mp, palette, mode, false))) {
+      ctx.shadowColor = palette.accent;
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = palette.bridgeFill;
+      ctx.beginPath();
+      ctx.roundRect(mp.x, mp.y, mp.w, mp.h, 4);
+      ctx.fill();
+      ctx.shadowBlur = 0;
 
-    ctx.strokeStyle = palette.platformStroke;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(mp.x + 0.5, mp.y + 0.5, mp.w - 1, mp.h - 1, 4);
-    ctx.stroke();
+      ctx.strokeStyle = palette.platformStroke;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(mp.x + 0.5, mp.y + 0.5, mp.w - 1, mp.h - 1, 4);
+      ctx.stroke();
 
-    // Neon top trim
-    ctx.fillStyle = palette.platformStroke;
-    ctx.fillRect(mp.x + 2, mp.y, mp.w - 4, 3);
+      // Neon top trim
+      ctx.fillStyle = palette.platformStroke;
+      ctx.fillRect(mp.x + 2, mp.y, mp.w - 4, 3);
+    }
 
     // Directional chevrons (>>> or <<<)
     const dir = mp.x2 >= mp.x1 ? 1 : -1;
@@ -269,7 +404,10 @@ function drawMovingPlatforms(
         mp.x + mp.w / 2,
         mp.y - 8,
         `DEPARTS IN ${mp.timeUntilDepart.toFixed(1)}s`,
-        palette.accent
+        palette.accent,
+        undefined,
+        false,
+        ink
       );
     }
   }
@@ -281,7 +419,10 @@ function drawBridges(
   bridges: EvaluatedBridge[],
   worldTime: number,
   pastOffsetAbsSec: number,
-  palette: TimelinePalette
+  palette: TimelinePalette,
+  mode: TimelineMode = 'present',
+  art: RenderSkin | null = null,
+  ink: RenderInk = CLASSIC_INK
 ): void {
   ctx.save();
   for (const b of bridges) {
@@ -308,25 +449,27 @@ function drawBridges(
       ctx.closePath();
       ctx.fill();
 
-      // Main bridge deck
-      ctx.shadowColor = urgent ? '#ef4444' : palette.bridgeStroke;
-      ctx.shadowBlur = 10;
-      ctx.fillStyle = urgent ? 'rgba(239, 68, 68, 0.32)' : palette.bridgeFill;
-      ctx.fillRect(bx, by, b.w, b.h);
-      ctx.shadowBlur = 0;
+      // Main bridge deck (art keeps the load-bearing top fixed at b.y; jitter stays Classic-only)
+      if (!paintArt(ctx, art, false, (skin) => skin.drawDeck(ctx, b, palette, mode, urgent))) {
+        ctx.shadowColor = urgent ? '#ef4444' : palette.bridgeStroke;
+        ctx.shadowBlur = 10;
+        ctx.fillStyle = urgent ? 'rgba(239, 68, 68, 0.32)' : palette.bridgeFill;
+        ctx.fillRect(bx, by, b.w, b.h);
+        ctx.shadowBlur = 0;
 
-      ctx.strokeStyle = urgent ? '#f87171' : palette.bridgeStroke;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(bx + 1, by + 1, b.w - 2, b.h - 2);
+        ctx.strokeStyle = urgent ? '#f87171' : palette.bridgeStroke;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx + 1, by + 1, b.w - 2, b.h - 2);
 
-      // Deck segments
-      ctx.strokeStyle = palette.accentBright;
-      ctx.lineWidth = 1;
-      for (let sx = bx + 20; sx < bx + b.w - 4; sx += 20) {
-        ctx.beginPath();
-        ctx.moveTo(sx, by + 3);
-        ctx.lineTo(sx, by + b.h - 3);
-        ctx.stroke();
+        // Deck segments
+        ctx.strokeStyle = palette.accentBright;
+        ctx.lineWidth = 1;
+        for (let sx = bx + 20; sx < bx + b.w - 4; sx += 20) {
+          ctx.beginPath();
+          ctx.moveTo(sx, by + 3);
+          ctx.lineTo(sx, by + b.h - 3);
+          ctx.stroke();
+        }
       }
 
       if (b.crumbleRemaining !== null && b.crumbleRemaining > 0) {
@@ -339,19 +482,21 @@ function drawBridges(
           by - 8,
           `CRUMBLE IN ${b.crumbleRemaining.toFixed(1)}s`,
           badgeColor,
-          ratio
+          ratio,
+          false,
+          ink
         );
       }
     } else {
       // Crumbled ghost silhouette
       ctx.setLineDash([5, 5]);
-      ctx.strokeStyle = 'rgba(71, 85, 105, 0.42)';
+      ctx.strokeStyle = ink.ghostStroke;
       ctx.lineWidth = 1.2;
       ctx.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2);
       ctx.setLineDash([]);
 
       ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-      ctx.fillStyle = 'rgba(71, 85, 105, 0.72)';
+      ctx.fillStyle = ink.ghostText;
       ctx.textAlign = 'center';
       ctx.fillText('CRUMBLED', b.x + b.w / 2, b.y - 6);
     }
@@ -409,7 +554,8 @@ function drawGates(
   gates: EvaluatedGate[],
   mode: TimelineMode,
   modeOffsetSec: number,
-  palette: TimelinePalette
+  palette: TimelinePalette,
+  ink: RenderInk = CLASSIC_INK
 ): void {
   ctx.save();
   for (const gate of gates) {
@@ -449,14 +595,14 @@ function drawGates(
     const badgeCenterX = gate.x + gate.w / 2;
     const badgeBottomY = gate.y - 10;
     if (gate.state === 'closed') {
-      drawPillBadge(ctx, badgeCenterX, badgeBottomY, 'LOCKED', '#e11d48');
+      drawPillBadge(ctx, badgeCenterX, badgeBottomY, 'LOCKED', '#e11d48', undefined, false, ink);
     } else if (gate.state === 'charging') {
       const pct = Math.round(gate.openRatio * 100);
-      drawPillBadge(ctx, badgeCenterX, badgeBottomY, `CHARGING ${pct}%`, '#0d9488', gate.openRatio);
+      drawPillBadge(ctx, badgeCenterX, badgeBottomY, `CHARGING ${pct}%`, '#0d9488', gate.openRatio, false, ink);
     } else {
       const sign = modeOffsetSec >= 0 ? '+' : '';
       const label = mode === 'future' ? `OPEN (${sign}${modeOffsetSec.toFixed(1)}s)` : 'OPEN';
-      drawPillBadge(ctx, badgeCenterX, badgeBottomY, label, mode === 'future' ? palette.accent : '#059669');
+      drawPillBadge(ctx, badgeCenterX, badgeBottomY, label, mode === 'future' ? palette.accent : '#059669', undefined, false, ink);
     }
   }
   ctx.restore();
@@ -466,26 +612,34 @@ function drawLasers(
   ctx: CanvasRenderingContext2D,
   lasers: EvaluatedLaser[],
   worldTime: number,
-  palette: TimelinePalette
+  palette: TimelinePalette,
+  art: RenderSkin | null = null,
+  ink: RenderInk = CLASSIC_INK
 ): void {
   ctx.save();
   for (const laser of lasers) {
     const bottomY = laser.y + laser.height;
 
     // Ceiling emitter housing
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(laser.x - 12, laser.y - 8, 24, 10);
-    ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(laser.x - 12, laser.y - 8, 24, 10);
+    const artHousingTop = paintArt(ctx, art, null, (skin) => skin.drawLaserEmitter(ctx, laser, palette));
+    if (artHousingTop === null) {
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(laser.x - 12, laser.y - 8, 24, 10);
+      ctx.strokeStyle = palette.accent;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(laser.x - 12, laser.y - 8, 24, 10);
+    }
+    const badgeBottomY = artHousingTop === null ? laser.y - 12 : artHousingTop - 4;
 
-    // Emitter lens LED
-    const ledColor =
-      laser.state === 'firing' ? '#f43f5e' : laser.state === 'warning' ? '#fbbf24' : '#475569';
-    ctx.fillStyle = ledColor;
-    ctx.beginPath();
-    ctx.arc(laser.x, laser.y + 3, 4, 0, Math.PI * 2);
-    ctx.fill();
+    // Emitter lens LED (the art housing paints its own lens)
+    if (artHousingTop === null) {
+      const ledColor =
+        laser.state === 'firing' ? '#f43f5e' : laser.state === 'warning' ? '#fbbf24' : '#475569';
+      ctx.fillStyle = ledColor;
+      ctx.beginPath();
+      ctx.arc(laser.x, laser.y + 3, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Always render countdown timer above emitter matching current laser state (ON/OFF remaining)
     if (laser.state === 'firing') {
@@ -493,11 +647,12 @@ function drawLasers(
       drawPillBadge(
         ctx,
         laser.x,
-        laser.y - 12,
+        badgeBottomY,
         `ON ${onRemaining.toFixed(1)}s`,
         '#e11d48',
         Math.max(0, Math.min(1, 1 - laser.fireProgress)),
-        true
+        true,
+        ink
       );
     } else {
       const offDuration = Math.max(0.01, laser.period - laser.fireDuration);
@@ -506,17 +661,18 @@ function drawLasers(
       drawPillBadge(
         ctx,
         laser.x,
-        laser.y - 12,
+        badgeBottomY,
         `OFF ${laser.timeUntilFire.toFixed(1)}s`,
         badgeColor,
         ratio,
-        true
+        true,
+        ink
       );
     }
 
     if (laser.state === 'warning') {
       const pulse = 0.5 + 0.5 * Math.abs(Math.sin(worldTime * (6 + 10 * laser.warningIntensity)));
-      ctx.strokeStyle = `rgba(217, 119, 6, ${pulse.toFixed(2)})`;
+      ctx.strokeStyle = `rgba(${ink.warningRgb}, ${pulse.toFixed(2)})`;
       ctx.lineWidth = 2;
       ctx.setLineDash([7, 7]);
       ctx.lineDashOffset = -worldTime * 48;
@@ -533,6 +689,7 @@ function drawLasers(
       ctx.lineTo(laser.x + 10, bottomY - 1);
       ctx.stroke();
     } else if (laser.state === 'firing') {
+      if (paintArt(ctx, art, false, (skin) => skin.drawLaserBeam(ctx, laser, palette, worldTime))) continue;
       // Outer neon glow beam
       ctx.shadowColor = palette.laserGlow;
       ctx.shadowBlur = 18;
@@ -559,7 +716,8 @@ function drawPortalCountdown(
   ctx: CanvasRenderingContext2D,
   worldWidth: number,
   worldTime: number,
-  portalExpireSec: number
+  portalExpireSec: number,
+  ink: RenderInk = CLASSIC_INK
 ): void {
   const remaining = Math.max(0, portalExpireSec - worldTime);
   const label =
@@ -570,7 +728,7 @@ function drawPortalCountdown(
   ctx.font = 'bold 22px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = remaining < 1.5 ? '#e11d48' : '#7c3aed';
+  ctx.fillStyle = remaining < 1.5 ? '#e11d48' : ink.portalCountdown;
   ctx.fillText(label, worldWidth / 2, 122);
   ctx.restore();
 }
@@ -581,7 +739,9 @@ function drawPortal(
   worldTime: number,
   portalExpireSec?: number,
   worldWidth = 720,
-  mode: TimelineMode = 'present'
+  mode: TimelineMode = 'present',
+  art: RenderSkin | null = null,
+  ink: RenderInk = CLASSIC_INK
 ): void {
   ctx.save();
   const cx = portal.x + portal.w / 2;
@@ -590,7 +750,7 @@ function drawPortal(
   if (portalExpireSec !== undefined && worldTime >= portalExpireSec) {
     // Disappeared SYNC CORE silhouette
     ctx.setLineDash([4, 4]);
-    ctx.strokeStyle = 'rgba(100, 116, 139, 0.45)';
+    ctx.strokeStyle = ink.portalGhostStroke;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.ellipse(cx, cy, portal.w / 2, portal.h / 2, 0, 0, Math.PI * 2);
@@ -598,59 +758,61 @@ function drawPortal(
     ctx.setLineDash([]);
 
     ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillStyle = 'rgba(100, 116, 139, 0.8)';
+    ctx.fillStyle = ink.portalGhostText;
     ctx.textAlign = 'center';
     ctx.fillText('CORE GONE', cx, portal.y - 10);
     if (mode === 'present') {
-      drawPortalCountdown(ctx, worldWidth, worldTime, portalExpireSec);
+      drawPortalCountdown(ctx, worldWidth, worldTime, portalExpireSec, ink);
     }
     ctx.restore();
     return;
   }
 
-  const pulse = 1 + Math.sin(worldTime * 4) * 0.05;
+  if (!paintArt(ctx, art, false, (skin) => skin.drawPortal(ctx, portal, worldTime))) {
+    const pulse = 1 + Math.sin(worldTime * 4) * 0.05;
 
-  // Outer portal ring
-  ctx.shadowColor = '#7c3aed';
-  ctx.shadowBlur = 14;
-  ctx.strokeStyle = '#7c3aed';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.ellipse(cx, cy, (portal.w / 2) * pulse, (portal.h / 2) * pulse, 0, 0, Math.PI * 2);
-  ctx.stroke();
+    // Outer portal ring
+    ctx.shadowColor = '#7c3aed';
+    ctx.shadowBlur = 14;
+    ctx.strokeStyle = '#7c3aed';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, (portal.w / 2) * pulse, (portal.h / 2) * pulse, 0, 0, Math.PI * 2);
+    ctx.stroke();
 
-  // Inner bright glow fill
-  const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, portal.h / 2);
-  grad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
-  grad.addColorStop(0.5, 'rgba(167, 139, 250, 0.55)');
-  grad.addColorStop(1, 'rgba(124, 58, 237, 0.12)');
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.ellipse(cx, cy, (portal.w / 2 - 3) * pulse, (portal.h / 2 - 3) * pulse, 0, 0, Math.PI * 2);
-  ctx.fill();
+    // Inner bright glow fill
+    const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, portal.h / 2);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+    grad.addColorStop(0.5, 'rgba(167, 139, 250, 0.55)');
+    grad.addColorStop(1, 'rgba(124, 58, 237, 0.12)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, (portal.w / 2 - 3) * pulse, (portal.h / 2 - 3) * pulse, 0, 0, Math.PI * 2);
+    ctx.fill();
 
-  // Floating diamond core
-  const bobY = cy + Math.sin(worldTime * 3.2) * 4;
-  ctx.fillStyle = '#ffffff';
-  ctx.strokeStyle = '#6d28d9';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(cx, bobY - 12);
-  ctx.lineTo(cx + 9, bobY);
-  ctx.lineTo(cx, bobY + 12);
-  ctx.lineTo(cx - 9, bobY);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  ctx.shadowBlur = 0;
+    // Floating diamond core
+    const bobY = cy + Math.sin(worldTime * 3.2) * 4;
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#6d28d9';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(cx, bobY - 12);
+    ctx.lineTo(cx + 9, bobY);
+    ctx.lineTo(cx, bobY + 12);
+    ctx.lineTo(cx - 9, bobY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
 
   ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillStyle = '#4c1d95';
+  ctx.fillStyle = ink.portalLabel;
   ctx.textAlign = 'center';
   ctx.fillText('SYNC CORE', cx, portal.y - 10);
 
   if (portalExpireSec !== undefined && mode === 'present') {
-    drawPortalCountdown(ctx, worldWidth, worldTime, portalExpireSec);
+    drawPortalCountdown(ctx, worldWidth, worldTime, portalExpireSec, ink);
   }
   ctx.restore();
 }
@@ -658,7 +820,8 @@ function drawPortal(
 function drawEcho(
   ctx: CanvasRenderingContext2D,
   echo: EchoState,
-  worldTime: number
+  worldTime: number,
+  art: RenderSkin | null = null
 ): void {
   ctx.save();
   const cx = echo.x + ECHO_WIDTH / 2;
@@ -673,6 +836,11 @@ function drawEcho(
       const py = echo.y + ECHO_HEIGHT / 2 + Math.sin(angle) * dist - 2;
       ctx.fillRect(px, py, 4, 4);
     }
+    ctx.restore();
+    return;
+  }
+
+  if (paintArt(ctx, art, false, (skin) => skin.drawEcho(ctx, echo, worldTime))) {
     ctx.restore();
     return;
   }
@@ -755,7 +923,9 @@ function drawLaserSequences(
   sequences: EvaluatedLaserSequence[],
   worldTime: number,
   mode: TimelineMode,
-  palette: TimelinePalette
+  palette: TimelinePalette,
+  ink: RenderInk = CLASSIC_INK,
+  art: RenderSkin | null = null
 ): void {
   if (sequences.length === 0) return;
   ctx.save();
@@ -769,11 +939,14 @@ function drawLaserSequences(
     const floorY = first.y + first.h;
 
     // Overhead emitter gantry
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(totalX - 4, gantryY, totalW + 8, 14);
-    ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(totalX - 4, gantryY, totalW + 8, 14);
+    const artGantryTop = paintArt(ctx, art, null, (skin) => skin.drawSequenceGantry(ctx, seq, palette));
+    if (artGantryTop === null) {
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(totalX - 4, gantryY, totalW + 8, 14);
+      ctx.strokeStyle = palette.accent;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(totalX - 4, gantryY, totalW + 8, 14);
+    }
 
     for (const slot of seq.slots) {
       const isEntrySlot = slot.slotIndex === 0;
@@ -781,7 +954,7 @@ function drawLaserSequences(
       const midX = slot.x + slot.w / 2;
 
       // Subtle slot divider guides
-      ctx.strokeStyle = 'rgba(71, 85, 105, 0.25)';
+      ctx.strokeStyle = ink.slotGuide;
       ctx.lineWidth = 1;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
@@ -791,7 +964,7 @@ function drawLaserSequences(
       ctx.setLineDash([]);
 
       if (slot.slotIndex === seq.slots.length - 1) {
-        ctx.strokeStyle = 'rgba(71, 85, 105, 0.25)';
+        ctx.strokeStyle = ink.slotGuide;
         ctx.lineWidth = 1;
         ctx.setLineDash([4, 4]);
         ctx.beginPath();
@@ -803,10 +976,10 @@ function drawLaserSequences(
 
       // Slot floor pad & number
       ctx.fillStyle = slot.safeIndicator
-        ? '#059669'
+        ? ink.safe
         : slot.active
           ? '#e11d48'
-          : '#64748b';
+          : ink.slotIdle;
       ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -816,46 +989,52 @@ function drawLaserSequences(
         floorY + 14
       );
 
-      // Emitter LED on gantry
-      ctx.fillStyle = slot.active ? '#f43f5e' : slot.safeIndicator ? '#10b981' : '#94a3b8';
-      ctx.beginPath();
-      ctx.arc(midX, gantryY + 7, 3.5, 0, Math.PI * 2);
-      ctx.fill();
+      // Emitter LED on gantry (the art gantry paints its own apertures)
+      if (artGantryTop === null) {
+        ctx.fillStyle = slot.active ? '#f43f5e' : slot.safeIndicator ? ink.safeLed : ink.slotIdleLed;
+        ctx.beginPath();
+        ctx.arc(midX, gantryY + 7, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       if (slot.active) {
-        // Active lethal laser field across slot
-        ctx.fillStyle = 'rgba(225, 29, 72, 0.16)';
-        ctx.fillRect(slot.x + 4, first.y, slot.w - 8, slot.h);
+        if (!paintArt(ctx, art, false, (skin) => skin.drawSequenceBay(ctx, slot, first.y, floorY, 'active', worldTime))) {
+          // Active lethal laser field across slot
+          ctx.fillStyle = 'rgba(225, 29, 72, 0.16)';
+          ctx.fillRect(slot.x + 4, first.y, slot.w - 8, slot.h);
 
-        ctx.shadowColor = palette.laserGlow;
-        ctx.shadowBlur = 12;
-        const beamOffsets = [-0.28, 0, 0.28];
-        for (const rel of beamOffsets) {
-          const bx = midX + slot.w * rel;
-          ctx.fillStyle = palette.laserGlow;
-          ctx.fillRect(bx - 4, first.y, 8, slot.h);
-          ctx.fillStyle = palette.laserCore;
-          ctx.fillRect(bx - 1.5, first.y, 3, slot.h);
+          ctx.shadowColor = palette.laserGlow;
+          ctx.shadowBlur = 12;
+          const beamOffsets = [-0.28, 0, 0.28];
+          for (const rel of beamOffsets) {
+            const bx = midX + slot.w * rel;
+            ctx.fillStyle = palette.laserGlow;
+            ctx.fillRect(bx - 4, first.y, 8, slot.h);
+            ctx.fillStyle = palette.laserCore;
+            ctx.fillRect(bx - 1.5, first.y, 3, slot.h);
+          }
+          ctx.shadowBlur = 0;
+
+          // Floor impact strip
+          const pulse = 0.65 + 0.35 * Math.sin(worldTime * 18 + slot.slotIndex);
+          ctx.fillStyle = `rgba(225, 29, 72, ${pulse.toFixed(2)})`;
+          ctx.fillRect(slot.x + 4, floorY - 4, slot.w - 8, 4);
         }
-        ctx.shadowBlur = 0;
-
-        // Floor impact strip
-        const pulse = 0.65 + 0.35 * Math.sin(worldTime * 18 + slot.slotIndex);
-        ctx.fillStyle = `rgba(225, 29, 72, ${pulse.toFixed(2)})`;
-        ctx.fillRect(slot.x + 4, floorY - 4, slot.w - 8, 4);
       } else if (slot.safeIndicator) {
         // Safe bay visual cue
-        ctx.fillStyle = 'rgba(16, 185, 129, 0.14)';
-        ctx.fillRect(slot.x + 3, first.y, slot.w - 6, slot.h);
-        ctx.strokeStyle = 'rgba(16, 185, 129, 0.65)';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(slot.x + 3, first.y + 1, slot.w - 6, slot.h - 2);
+        if (!paintArt(ctx, art, false, (skin) => skin.drawSequenceBay(ctx, slot, first.y, floorY, 'safe', worldTime))) {
+          ctx.fillStyle = ink.safeFill;
+          ctx.fillRect(slot.x + 3, first.y, slot.w - 6, slot.h);
+          ctx.strokeStyle = ink.safeStroke;
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(slot.x + 3, first.y + 1, slot.w - 6, slot.h - 2);
 
-        ctx.fillStyle = '#059669';
-        ctx.fillRect(slot.x + 4, floorY - 4, slot.w - 8, 4);
+          ctx.fillStyle = ink.safe;
+          ctx.fillRect(slot.x + 4, floorY - 4, slot.w - 8, 4);
+        }
 
         ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Menlo, monospace';
-        ctx.fillStyle = '#047857';
+        ctx.fillStyle = ink.safeText;
         ctx.textAlign = 'center';
         ctx.fillText('SAFE', midX, first.y + 14);
       }
@@ -863,7 +1042,7 @@ function drawLaserSequences(
 
     // Status pill centered above the laser bank
     const bankCenterX = totalX + totalW / 2;
-    const badgeBottomY = gantryY - 6;
+    const badgeBottomY = (artGantryTop ?? gantryY) - 6;
     if (seq.phase === 'initial-lock') {
       const prefix = mode === 'future' ? 'FUTURE LOCK' : 'ALL ON';
       drawPillBadge(
@@ -871,7 +1050,10 @@ function drawLaserSequences(
         bankCenterX,
         badgeBottomY,
         `${prefix} · ${seq.phaseRemainingSec.toFixed(1)}s`,
-        '#e11d48'
+        '#e11d48',
+        undefined,
+        false,
+        ink
       );
     } else if (seq.phase === 'move') {
       const label =
@@ -883,7 +1065,10 @@ function drawLaserSequences(
         bankCenterX,
         badgeBottomY,
         label,
-        seq.round >= seq.totalRounds ? '#059669' : '#d97706'
+        seq.round >= seq.totalRounds ? '#059669' : '#d97706',
+        undefined,
+        false,
+        ink
       );
     } else if (seq.phase === 'hold') {
       const safeNum = (seq.safeSlotIndex ?? 0) + 1;
@@ -896,19 +1081,25 @@ function drawLaserSequences(
         bankCenterX,
         badgeBottomY,
         label,
-        mode === 'future' ? '#7c3aed' : '#059669'
+        mode === 'future' ? '#7c3aed' : '#059669',
+        undefined,
+        false,
+        ink
       );
     } else if (seq.phase === 'idle') {
-      drawPillBadge(ctx, bankCenterX, badgeBottomY, 'ALL ON · WAITING', '#e11d48');
+      drawPillBadge(ctx, bankCenterX, badgeBottomY, 'ALL ON · WAITING', '#e11d48', undefined, false, ink);
     } else if (seq.phase === 'off') {
-      drawPillBadge(ctx, bankCenterX, badgeBottomY, 'LASERS OFF', '#64748b');
+      drawPillBadge(ctx, bankCenterX, badgeBottomY, 'LASERS OFF', ink.slotIdle, undefined, false, ink);
     } else {
       drawPillBadge(
         ctx,
         bankCenterX,
         badgeBottomY,
         'FINAL ROUND · EXIT 5 OPEN',
-        '#059669'
+        '#059669',
+        undefined,
+        false,
+        ink
       );
     }
   }
@@ -918,7 +1109,9 @@ function drawLaserSequences(
 function drawQuantumZones(
   ctx: CanvasRenderingContext2D,
   zones: QuantumZoneConfig[] | undefined,
-  palette: TimelinePalette
+  palette: TimelinePalette,
+  ink: RenderInk = CLASSIC_INK,
+  art: RenderSkin | null = null
 ): void {
   if (!zones || zones.length === 0) return;
   ctx.save();
@@ -945,7 +1138,7 @@ function drawQuantumZones(
       const lowY = (zone.lowY ?? 302) + mh / 2;
       const highY = (zone.highY ?? 244) + mh / 2;
 
-      ctx.strokeStyle = 'rgba(59, 130, 246, 0.18)';
+      ctx.strokeStyle = `rgba(${ink.quantumGuideRgb}, 0.18)`;
       ctx.lineWidth = 1;
       ctx.setLineDash([3, 5]);
       for (const ly of [lowY, highY]) {
@@ -958,17 +1151,19 @@ function drawQuantumZones(
 
       const turretX = launchX + 12;
       const turretY = (lowY + highY) / 2 - 10;
-      ctx.fillStyle = '#334155';
-      ctx.beginPath();
-      ctx.roundRect(turretX, turretY, 22, 20, 4);
-      ctx.fill();
-      ctx.strokeStyle = '#3b82f6';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.fillStyle = '#60a5fa';
-      ctx.beginPath();
-      ctx.arc(turretX + 6, turretY + 10, 3, 0, Math.PI * 2);
-      ctx.fill();
+      if (!paintArt(ctx, art, false, (skin) => skin.drawQuantumTurret(ctx, turretX, turretY))) {
+        ctx.fillStyle = '#334155';
+        ctx.beginPath();
+        ctx.roundRect(turretX, turretY, 22, 20, 4);
+        ctx.fill();
+        ctx.strokeStyle = '#3b82f6';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#60a5fa';
+        ctx.beginPath();
+        ctx.arc(turretX + 6, turretY + 10, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else {
       const floorY = zone.floorY ?? 320;
       const spots: Array<[string, { x: number; w: number }]> = [
@@ -976,7 +1171,7 @@ function drawQuantumZones(
         ['B', zone.spotB ?? { x: zone.x + zone.w / 2, w: zone.w / 2 }],
       ];
       for (const [label, spot] of spots) {
-        ctx.strokeStyle = 'rgba(59, 130, 246, 0.45)';
+        ctx.strokeStyle = `rgba(${ink.quantumGuideRgb}, 0.45)`;
         ctx.lineWidth = 2;
         ctx.setLineDash([6, 4]);
         ctx.beginPath();
@@ -986,7 +1181,7 @@ function drawQuantumZones(
         ctx.setLineDash([]);
 
         ctx.font = 'bold 11px ui-monospace, SFMono-Regular, Menlo, monospace';
-        ctx.fillStyle = '#334155';
+        ctx.fillStyle = ink.zoneLabel;
         ctx.textAlign = 'center';
         ctx.fillText(label, spot.x + spot.w / 2, floorY + 18);
       }
@@ -995,12 +1190,18 @@ function drawQuantumZones(
   ctx.restore();
 }
 
-function drawQuantumHazards(ctx: CanvasRenderingContext2D, hazards: EvaluatedQuantumHazard[]): void {
+function drawQuantumHazards(
+  ctx: CanvasRenderingContext2D,
+  hazards: EvaluatedQuantumHazard[],
+  ink: RenderInk = CLASSIC_INK,
+  art: RenderSkin | null = null
+): void {
   if (hazards.length === 0) return;
   ctx.save();
   for (const qh of hazards) {
+    if (paintArt(ctx, art, false, (skin) => skin.drawQuantumHazard(ctx, qh))) continue;
     const isReal = qh.visual === 'collapsed-real';
-    const rgb = isReal ? '225, 29, 72' : '59, 130, 246';
+    const rgb = isReal ? ink.quantumRealRgb : ink.quantumAltRgb;
 
     if (qh.kind === 'skimmer') {
       const midY = qh.y + qh.h / 2;
@@ -1012,7 +1213,7 @@ function drawQuantumHazards(ctx: CanvasRenderingContext2D, hazards: EvaluatedQua
       ctx.stroke();
 
       if (isReal) {
-        ctx.shadowColor = 'rgba(225, 29, 72, 0.65)';
+        ctx.shadowColor = `rgba(${ink.quantumRealRgb}, 0.65)`;
         ctx.shadowBlur = 12;
       }
       ctx.fillStyle = `rgba(${rgb}, ${qh.alpha.toFixed(2)})`;
@@ -1040,7 +1241,7 @@ function drawQuantumHazards(ctx: CanvasRenderingContext2D, hazards: EvaluatedQua
       const edgeAlpha = Math.max(0.15, qh.alpha * 0.9 * decay);
 
       if (isReal) {
-        ctx.shadowColor = 'rgba(225, 29, 72, 0.45)';
+        ctx.shadowColor = `rgba(${ink.quantumRealRgb}, 0.45)`;
         ctx.shadowBlur = 14;
       }
       ctx.fillStyle = `rgba(${rgb}, ${bodyAlpha.toFixed(2)})`;
@@ -1066,7 +1267,9 @@ function drawViewportChrome(
   level: LevelConfig,
   myBounds: WindowBounds,
   allWindows: Partial<Record<TimelineMode, WindowBounds>> | undefined,
-  palette: TimelinePalette
+  palette: TimelinePalette,
+  paletteFor: (mode: TimelineMode) => TimelinePalette = (m) => getWindowPalette(level, m),
+  ink: RenderInk = CLASSIC_INK
 ): void {
   ctx.save();
 
@@ -1083,7 +1286,7 @@ function drawViewportChrome(
 
       const localX = overlap.x - myBounds.viewportX;
       const localY = overlap.y - myBounds.viewportY;
-      const otherPalette = getWindowPalette(level, otherMode);
+      const otherPalette = paletteFor(otherMode);
 
       if (isWindowCursed(level, otherMode)) {
         // Cursed lens: tint the overlap so the death zone is visible from this window too
@@ -1114,7 +1317,7 @@ function drawViewportChrome(
 
   // Cursed lens warning badge (bottom centre of the cursed window itself)
   if (mode !== 'present' && isWindowCursed(level, mode)) {
-    drawPillBadge(ctx, myBounds.width / 2, myBounds.height - 10, 'CURSED · KEEP OUT', palette.accent);
+    drawPillBadge(ctx, myBounds.width / 2, myBounds.height - 10, 'CURSED · KEEP OUT', palette.accent, undefined, false, ink);
   }
 }
 
@@ -1122,7 +1325,8 @@ function drawTrainingDock(
   ctx: CanvasRenderingContext2D,
   level: LevelConfig,
   snapshot: WorldSnapshot,
-  mode: TimelineMode
+  mode: TimelineMode,
+  ink: RenderInk = CLASSIC_INK
 ): void {
   if (mode !== 'present' || level.id !== 'level-0' || snapshot.levelCleared) return;
   const step = level.tutorialSteps?.find((entry) => entry.id === snapshot.activeTutorialId);
@@ -1146,7 +1350,7 @@ function drawTrainingDock(
   ctx.moveTo(centerX, platform.y1 - 12);
   ctx.lineTo(centerX + 5, platform.y1 - 17);
   ctx.stroke();
-  drawPillBadge(ctx, centerX, platform.y1 - 30, 'DRAG PAST HERE', '#b45309');
+  drawPillBadge(ctx, centerX, platform.y1 - 30, 'DRAG PAST HERE', '#b45309', undefined, false, ink);
   ctx.restore();
 }
 
@@ -1236,19 +1440,20 @@ function drawLadders(
   level: LevelConfig,
   snapshot: WorldSnapshot,
   mech: MechanismState,
-  mode: TimelineMode
+  mode: TimelineMode,
+  ink: RenderInk = CLASSIC_INK
 ): void {
   ctx.save();
   const activeIds = new Set(mech.activeLadders.map((l) => l.id));
   for (const ladder of level.ladders ?? []) {
-    const color = ladder.color ?? '#475569';
+    const color = ladder.color ?? ink.mechanismNeutral;
     const active = activeIds.has(ladder.id);
     const left = ladderTimeLeft(ladder, snapshot.worldTime, snapshot.eventLog);
     if (!active) {
       if (ladder.appearOnSwitch) {
         // Ghost outline where the ladder will appear (or crumbled)
         ctx.setLineDash([4, 5]);
-        ctx.strokeStyle = 'rgba(100, 116, 139, 0.35)';
+        ctx.strokeStyle = ink.mechanismGhost;
         ctx.lineWidth = 1.5;
         ctx.strokeRect(ladder.x + 0.5, ladder.y + 0.5, ladder.w - 1, ladder.h - 1);
         ctx.setLineDash([]);
@@ -1276,17 +1481,22 @@ function drawLadders(
     if (left !== null) {
       drawLockIcon(ctx, ladder.x + ladder.w + 4, ladder.y + 20, color);
       if (mode === 'present') {
-        drawPillBadge(ctx, ladder.x + ladder.w / 2, ladder.y - 6, `CRUMBLES ${left.toFixed(1)}s`, left < 1.5 ? '#e11d48' : color);
+        drawPillBadge(ctx, ladder.x + ladder.w / 2, ladder.y - 6, `CRUMBLES ${left.toFixed(1)}s`, left < 1.5 ? '#e11d48' : color, undefined, false, ink);
       }
     }
   }
   ctx.restore();
 }
 
-function drawSwitches(ctx: CanvasRenderingContext2D, level: LevelConfig, snapshot: WorldSnapshot): void {
+function drawSwitches(
+  ctx: CanvasRenderingContext2D,
+  level: LevelConfig,
+  snapshot: WorldSnapshot,
+  ink: RenderInk = CLASSIC_INK
+): void {
   ctx.save();
   for (const sw of level.switches ?? []) {
-    const color = sw.color ?? '#475569';
+    const color = sw.color ?? ink.mechanismNeutral;
     const hit = snapshot.eventLog.some((e) => e.type === 'SWITCH_HIT' && e.entityId === sw.id);
     if (sw.kind === 'jump') {
       // Rod up to the underside of the floor above
@@ -1295,14 +1505,14 @@ function drawSwitches(ctx: CanvasRenderingContext2D, level: LevelConfig, snapsho
       for (const p of level.platforms) {
         if (p.x <= cx && cx <= p.x + p.w && p.y + p.h <= sw.y) top = Math.max(top, p.y + p.h);
       }
-      ctx.strokeStyle = '#475569';
+      ctx.strokeStyle = ink.mechanismNeutral;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(cx, top);
       ctx.lineTo(cx, sw.y);
       ctx.stroke();
     }
-    ctx.fillStyle = hit ? color : '#ffffff';
+    ctx.fillStyle = hit ? color : ink.switchIdleFill;
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -1319,11 +1529,16 @@ function drawSwitches(ctx: CanvasRenderingContext2D, level: LevelConfig, snapsho
   ctx.restore();
 }
 
-function drawPlates(ctx: CanvasRenderingContext2D, level: LevelConfig, world: EvaluatedWorld): void {
+function drawPlates(
+  ctx: CanvasRenderingContext2D,
+  level: LevelConfig,
+  world: EvaluatedWorld,
+  ink: RenderInk = CLASSIC_INK
+): void {
   ctx.save();
   for (const cfg of level.pressurePlates ?? []) {
     const plate = world.plates.find((p) => p.id === cfg.id);
-    const color = cfg.color ?? '#475569';
+    const color = cfg.color ?? ink.mechanismNeutral;
     ctx.globalAlpha = plate?.pressed ? 1 : 0.45;
     if (plate?.pressed) {
       ctx.shadowColor = color;
@@ -1342,10 +1557,16 @@ function drawPlates(ctx: CanvasRenderingContext2D, level: LevelConfig, world: Ev
   ctx.restore();
 }
 
-function drawBalloonBox(ctx: CanvasRenderingContext2D, box: EvaluatedBox, x: number, y: number): void {
+function drawBalloonBox(
+  ctx: CanvasRenderingContext2D,
+  box: EvaluatedBox,
+  x: number,
+  y: number,
+  ink: RenderInk = CLASSIC_INK
+): void {
   ctx.save();
   const s = box.w;
-  ctx.strokeStyle = '#475569';
+  ctx.strokeStyle = ink.mechanismNeutral;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(x + s / 2, y);
@@ -1400,7 +1621,12 @@ function drawPlateLasers(ctx: CanvasRenderingContext2D, lasers: EvaluatedWorld['
   ctx.restore();
 }
 
-function drawCheckpoint(ctx: CanvasRenderingContext2D, level: LevelConfig, snapshot: WorldSnapshot): void {
+function drawCheckpoint(
+  ctx: CanvasRenderingContext2D,
+  level: LevelConfig,
+  snapshot: WorldSnapshot,
+  ink: RenderInk = CLASSIC_INK
+): void {
   const cp = level.checkpoint;
   if (!cp) return;
   const reached = snapshot.eventLog.some((e) => e.type === 'CHECKPOINT_REACHED' && e.entityId === cp.id);
@@ -1408,13 +1634,13 @@ function drawCheckpoint(ctx: CanvasRenderingContext2D, level: LevelConfig, snaps
   const px = cp.x + 6;
   const baseY = cp.y + cp.h;
   ctx.save();
-  ctx.strokeStyle = '#475569';
+  ctx.strokeStyle = ink.mechanismNeutral;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(px, baseY);
   ctx.lineTo(px, baseY - 34);
   ctx.stroke();
-  ctx.fillStyle = reached ? '#16a34a' : '#94a3b8';
+  ctx.fillStyle = reached ? '#16a34a' : ink.checkpointIdle;
   ctx.beginPath();
   ctx.moveTo(px, baseY - 34);
   ctx.lineTo(px + 18, baseY - 28);
@@ -1423,7 +1649,7 @@ function drawCheckpoint(ctx: CanvasRenderingContext2D, level: LevelConfig, snaps
   ctx.fill();
   ctx.font = `bold 9px ${MONO_FONT}`;
   ctx.textAlign = 'left';
-  ctx.fillStyle = reached ? '#15803d' : '#64748b';
+  ctx.fillStyle = reached ? ink.checkpointReachedText : ink.checkpointIdleText;
   ctx.fillText('SAVE', px + 22, baseY - 26);
   ctx.restore();
 }
@@ -1433,7 +1659,8 @@ function drawMechanismHints(
   level: LevelConfig,
   snapshot: WorldSnapshot,
   world: EvaluatedWorld,
-  mech: MechanismState
+  mech: MechanismState,
+  ink: RenderInk = CLASSIC_INK
 ): void {
   const echo = snapshot.echo;
   if (echo.dead || snapshot.levelCleared) return;
@@ -1455,7 +1682,7 @@ function drawMechanismHints(
     );
     if (ladder) hint = 'HOLD ↑ TO CLIMB';
   }
-  if (hint) drawPillBadge(ctx, cx, echo.y - 26 - (box?.state === 'carried' ? 46 : 0), hint, '#0f172a');
+  if (hint) drawPillBadge(ctx, cx, echo.y - 26 - (box?.state === 'carried' ? 46 : 0), hint, ink.hintAccent, undefined, false, ink);
 
   // Gate F held open only by PAST: show how long PAST keeps it open
   for (const hatch of level.hatches ?? []) {
@@ -1466,17 +1693,22 @@ function drawMechanismHints(
     if (!rel) continue;
     const left = rel.at + Math.abs(getTimelineOffset(level, 'past')) - snapshot.worldTime;
     if (left > 0) {
-      drawPillBadge(ctx, hatch.x + hatch.w / 2, hatch.y + hatch.h + 26, `F OPEN ${left.toFixed(1)}s (PAST)`, hatch.color ?? '#16a34a');
+      drawPillBadge(ctx, hatch.x + hatch.w / 2, hatch.y + hatch.h + 26, `F OPEN ${left.toFixed(1)}s (PAST)`, hatch.color ?? '#16a34a', undefined, false, ink);
     }
   }
 }
 
-function drawLockedPortal(ctx: CanvasRenderingContext2D, portal: Rect, color: string): void {
+function drawLockedPortal(
+  ctx: CanvasRenderingContext2D,
+  portal: Rect,
+  color: string,
+  ink: RenderInk = CLASSIC_INK
+): void {
   ctx.save();
   const cx = portal.x + portal.w / 2;
   const cy = portal.y + portal.h / 2;
   ctx.setLineDash([4, 4]);
-  ctx.strokeStyle = 'rgba(100, 116, 139, 0.6)';
+  ctx.strokeStyle = ink.lockedPortalStroke;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.ellipse(cx, cy, portal.w / 2, portal.h / 2, 0, 0, Math.PI * 2);
@@ -1496,8 +1728,10 @@ export function renderFrame(
   level: LevelConfig,
   snapshot: WorldSnapshot,
   myBounds: WindowBounds,
-  allWindows?: Partial<Record<TimelineMode, WindowBounds>>
+  allWindows?: Partial<Record<TimelineMode, WindowBounds>>,
+  skin?: RenderSkin | null
 ): void {
+  const art = skin && !skin.failed ? skin : null;
   const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
   const viewW = Math.max(1, myBounds.width || ctx.canvas.clientWidth || level.worldWidth);
   const viewH = Math.max(1, myBounds.height || ctx.canvas.clientHeight || level.worldHeight);
@@ -1511,7 +1745,10 @@ export function renderFrame(
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  const palette = getWindowPalette(level, mode);
+  const paletteFor = (m: TimelineMode): TimelinePalette =>
+    art ? art.palette(level, m) : getWindowPalette(level, m);
+  const palette = paletteFor(mode);
+  const ink = art ? art.ink : CLASSIC_INK;
   const modeOffsetSec = getTimelineOffset(level, mode);
   const pastOffsetAbsSec = Math.abs(getTimelineOffset(level, 'past'));
   const localT = snapshot.worldTime + modeOffsetSec;
@@ -1535,27 +1772,34 @@ export function renderFrame(
   ctx.save();
   ctx.translate(offsetX, offsetY);
 
-  drawCyberGrid(ctx, level, palette, offsetX, offsetY, viewW, viewH);
-  drawPlatforms(ctx, world.platforms, palette);
-  drawQuantumZones(ctx, level.quantumZones, palette);
-  drawMovingPlatforms(ctx, world.movingPlatforms, snapshot.worldTime, palette);
-  drawTrainingDock(ctx, level, snapshot, mode);
-  drawSpikes(ctx, world.spikes, palette);
-  drawBridges(ctx, world.bridges, snapshot.worldTime, pastOffsetAbsSec, palette);
+  const visibleWorld: Rect = { x: -offsetX, y: -offsetY, w: viewW, h: viewH };
+  if (!paintArt(ctx, art, false, (a) => a.drawBackdrop(ctx, level, mode, visibleWorld))) {
+    drawCyberGrid(ctx, level, palette, offsetX, offsetY, viewW, viewH);
+  }
+  if (!paintArt(ctx, art, false, (a) => a.drawPlatforms(ctx, world.platforms, palette, mode))) {
+    drawPlatforms(ctx, world.platforms, palette);
+  }
+  drawQuantumZones(ctx, level.quantumZones, palette, ink, art);
+  drawMovingPlatforms(ctx, world.movingPlatforms, snapshot.worldTime, palette, mode, art, ink);
+  drawTrainingDock(ctx, level, snapshot, mode, ink);
+  if (!paintArt(ctx, art, false, (a) => a.drawSpikes(ctx, world.spikes, palette))) {
+    drawSpikes(ctx, world.spikes, palette);
+  }
+  drawBridges(ctx, world.bridges, snapshot.worldTime, pastOffsetAbsSec, palette, mode, art, ink);
   drawLevers(ctx, world.levers);
-  drawGates(ctx, world.gates, mode, modeOffsetSec, palette);
-  drawLasers(ctx, world.lasers, snapshot.worldTime, palette);
-  drawLaserSequences(ctx, world.laserSequences, snapshot.worldTime, mode, palette);
-  drawQuantumHazards(ctx, world.quantumHazards);
+  drawGates(ctx, world.gates, mode, modeOffsetSec, palette, ink);
+  drawLasers(ctx, world.lasers, snapshot.worldTime, palette, art, ink);
+  drawLaserSequences(ctx, world.laserSequences, snapshot.worldTime, mode, palette, ink, art);
+  drawQuantumHazards(ctx, world.quantumHazards, ink, art);
   const mech = hasMechanisms(level) ? computeRenderMechanisms(level, snapshot, allWindows) : null;
   if (mech) {
     drawPlateLasers(ctx, world.plateLasers);
-    drawLadders(ctx, level, snapshot, mech, mode);
+    drawLadders(ctx, level, snapshot, mech, mode, ink);
     drawHatches(ctx, level, mech, palette);
-    drawSwitches(ctx, level, snapshot);
-    drawPlates(ctx, level, world);
-    drawCheckpoint(ctx, level, snapshot);
-    if (world.box && world.box.state !== 'carried') drawBalloonBox(ctx, world.box, world.box.x, world.box.y);
+    drawSwitches(ctx, level, snapshot, ink);
+    drawPlates(ctx, level, world, ink);
+    drawCheckpoint(ctx, level, snapshot, ink);
+    if (world.box && world.box.state !== 'carried') drawBalloonBox(ctx, world.box, world.box.x, world.box.y, ink);
     // Colour tag on laser banks switched off by a switch (matches that switch)
     for (const seq of level.laserSequences ?? []) {
       if (!seq.color) continue;
@@ -1568,7 +1812,7 @@ export function renderFrame(
     ctx.font = 'bold 11px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#1e293b';
+    ctx.fillStyle = ink.instruction;
     ctx.fillText(
       "OBSERVE HAZARDS WITH FUTURE TO REVEAL THE REAL ONE — BUT DON'T TOUCH CURSED FUTURE!",
       level.worldWidth / 2,
@@ -1578,7 +1822,12 @@ export function renderFrame(
   }
 
   if (mech && !mech.portalOpen) {
-    drawLockedPortal(ctx, level.portal, level.switches?.find((sw) => sw.id === level.portalOpenOnSwitch)?.color ?? '#64748b');
+    drawLockedPortal(
+      ctx,
+      level.portal,
+      level.switches?.find((sw) => sw.id === level.portalOpenOnSwitch)?.color ?? '#64748b',
+      ink
+    );
   } else {
     drawPortal(
       ctx,
@@ -1586,16 +1835,18 @@ export function renderFrame(
       snapshot.worldTime,
       level.portalExpireSec,
       level.worldWidth,
-      mode
+      mode,
+      art,
+      ink
     );
   }
-  drawEcho(ctx, snapshot.echo, snapshot.worldTime);
+  drawEcho(ctx, snapshot.echo, snapshot.worldTime, art);
   if (mech && world.box?.state === 'carried' && !snapshot.echo.dead) {
-    drawBalloonBox(ctx, world.box, snapshot.echo.x + 1, snapshot.echo.y - 25);
+    drawBalloonBox(ctx, world.box, snapshot.echo.x + 1, snapshot.echo.y - 25, ink);
   }
-  if (mech && mode === 'present') drawMechanismHints(ctx, level, snapshot, world, mech);
+  if (mech && mode === 'present') drawMechanismHints(ctx, level, snapshot, world, mech, ink);
 
   ctx.restore();
 
-  drawViewportChrome(ctx, mode, level, myBounds, allWindows, palette);
+  drawViewportChrome(ctx, mode, level, myBounds, allWindows, palette, paletteFor, ink);
 }

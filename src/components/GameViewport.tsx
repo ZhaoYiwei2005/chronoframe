@@ -22,6 +22,7 @@ import {
   toggleMute,
   unlockAudio,
 } from '../engine';
+import type { RenderSkin } from '../engine/renderer';
 import {
   SyncChannel,
   launchWindow,
@@ -33,6 +34,7 @@ import type { SyncHandle } from '../sync';
 import { isMockMode, mockBounds, mockSnapshot } from './dev/mockData';
 import { LevelCompleteModal } from './LevelCompleteModal';
 import { TutorialDialog } from './TutorialDialog';
+import { useUiTheme } from './uiTheme';
 
 export interface GameViewportProps {
   mode: TimelineMode;
@@ -77,6 +79,13 @@ const CURSED_FUTURE_META = {
   borderClass: 'border-cursed/35',
 };
 
+const FRAGMENTS_HEADER_CLASS: Record<TimelineMode | 'cursed', string> = {
+  past: 'cf-frag-header--past',
+  present: 'cf-frag-header--present',
+  future: 'cf-frag-header--future',
+  cursed: 'cf-frag-header--cursed',
+};
+
 function formatOffsetBadge(seconds: number): string {
   const sign = seconds > 0 ? '+' : seconds < 0 ? '-' : '';
   return `${sign}${Math.abs(seconds).toFixed(2)}s`;
@@ -113,6 +122,10 @@ export function GameViewport({ mode }: GameViewportProps) {
     isMockMode ? mockSnapshot({ levelId: levelRef.current.id }) : null
   );
   const lastHudSyncRef = useRef<number>(0);
+  const [uiTheme] = useUiTheme();
+  // Optional Fragments art; null paints Classic (default, while loading, and after OFF).
+  const [skin, setSkin] = useState<RenderSkin | null>(null);
+  const skinRef = useRef<RenderSkin | null>(null);
 
   const [missingModes, setMissingModes] = useState<TimelineMode[]>([]);
   const [reopenError, setReopenError] = useState<string | null>(null);
@@ -185,6 +198,31 @@ export function GameViewport({ mode }: GameViewportProps) {
     }
   }, [mode, initPresentLevel]);
 
+  // Fragments art is imported only after opt-in; turning it OFF wins over a late import.
+  useEffect(() => {
+    if (uiTheme !== 'fragments') {
+      skinRef.current = null;
+      setSkin(null);
+      return;
+    }
+    let cancelled = false;
+    import('../engine/fragments')
+      .then((m) => m.loadFragmentsSkin())
+      .then((loaded) => {
+        if (cancelled) return;
+        skinRef.current = loaded;
+        setSkin(loaded);
+      })
+      .catch((err) => {
+        console.warn('[chronoframe] Fragments art unavailable; staying on Classic rendering.', err);
+      });
+    return () => {
+      cancelled = true;
+      skinRef.current = null;
+      setSkin(null);
+    };
+  }, [uiTheme]);
+
   // ?mock standalone rendering preview
   useEffect(() => {
     if (!isMockMode) return;
@@ -202,8 +240,8 @@ export function GameViewport({ mode }: GameViewportProps) {
       ...snap,
       worldAnchor: computeCenteredAnchor(levelRef.current, bounds),
     };
-    renderFrame(ctx, mode, levelRef.current, centeredSnap, bounds);
-  }, [mode]);
+    renderFrame(ctx, mode, levelRef.current, centeredSnap, bounds, undefined, skin);
+  }, [mode, skin]);
 
   // Light ambient BGM + Web Audio unlock on first gesture (PRESENT window only)
   useEffect(() => {
@@ -327,7 +365,7 @@ export function GameViewport({ mode }: GameViewportProps) {
             tutorialLayer.style.height = `${presentBounds.height}px`;
           }
         }
-        renderFrame(ctx, mode, activeLevel, snapshot, myBounds, windows);
+        renderFrame(ctx, mode, activeLevel, snapshot, myBounds, windows, skinRef.current);
       },
       isPaused: () => Boolean(snapshotRef.current?.levelCleared),
     });
@@ -395,28 +433,51 @@ export function GameViewport({ mode }: GameViewportProps) {
       <canvas ref={canvasRef} className="absolute inset-0 block h-full w-full" />
 
       {/* Top frosted title strip matching ui-design.mp4 */}
-      <header
-        className={`cf-glass pointer-events-none absolute inset-x-0 top-0 z-10 flex h-8 items-center justify-between border-x-0 border-t-0 px-3 ${meta.borderClass}`}
-      >
-        <div className="flex items-center gap-1.5">
-          <span className={`h-2 w-2 rounded-full ${meta.dotClass}`} />
-          <span className="hidden font-mono text-[10px] uppercase tracking-[0.16em] text-ink-muted sm:inline">
-            {currentLevel.name}
-          </span>
-        </div>
+      {uiTheme === 'fragments' ? (
+        <header
+          className={`cf-frag-header pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between ${
+            FRAGMENTS_HEADER_CLASS[mode === 'future' && futureCursed ? 'cursed' : mode]
+          }`}
+        >
+          <div className="cf-frag-header__lead flex items-center">
+            <span className="cf-frag-dots" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </span>
+            <span className="cf-frag-header__level">{currentLevel.name}</span>
+          </div>
 
-        <div className={`font-mono text-[11px] font-semibold tracking-[0.2em] ${meta.textClass}`}>
-          {meta.title} &nbsp; {formatOffsetBadge(modeOffset)}
-        </div>
+          <div className="cf-frag-header__title">
+            {meta.title} <span className="cf-frag-header__offset">{formatOffsetBadge(modeOffset)}</span>
+          </div>
 
-        <div className="rounded-full border border-line bg-white/80 px-2.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-ink">
-          {formatClock(localClock)}
-        </div>
-      </header>
+          <div className="cf-frag-header__clock">{formatClock(localClock)}</div>
+        </header>
+      ) : (
+        <header
+          className={`cf-glass pointer-events-none absolute inset-x-0 top-0 z-10 flex h-8 items-center justify-between border-x-0 border-t-0 px-3 ${meta.borderClass}`}
+        >
+          <div className="flex items-center gap-1.5">
+            <span className={`h-2 w-2 rounded-full ${meta.dotClass}`} />
+            <span className="hidden font-mono text-[10px] uppercase tracking-[0.16em] text-ink-muted sm:inline">
+              {currentLevel.name}
+            </span>
+          </div>
+
+          <div className={`font-mono text-[11px] font-semibold tracking-[0.2em] ${meta.textClass}`}>
+            {meta.title} &nbsp; {formatOffsetBadge(modeOffset)}
+          </div>
+
+          <div className="rounded-full border border-line bg-white/80 px-2.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-ink">
+            {formatClock(localClock)}
+          </div>
+        </header>
+      )}
 
       {/* Keep an unused lens available for a later level without accepting input. */}
       {mode !== 'present' && !modeEnabled && (
-        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-slate-900/65 p-4 backdrop-blur-sm">
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-slate-900/65 p-4 backdrop-blur-sm fragments:bg-base-alt/80">
           <div className="cf-glass-strong max-w-xs rounded-2xl p-4 text-center">
             <div className={`font-mono text-[10px] font-semibold uppercase tracking-[0.2em] ${meta.textClass}`}>
               {meta.title}.exe OFFLINE IN THIS LEVEL
@@ -444,7 +505,7 @@ export function GameViewport({ mode }: GameViewportProps) {
               <button
                 type="button"
                 onClick={() => handleReopenMode('present')}
-                className="mt-3 rounded-full bg-present px-4 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-white shadow-sm transition hover:opacity-90"
+                className="mt-3 rounded-full bg-present px-4 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-white shadow-sm transition hover:opacity-90 fragments:text-base-alt"
               >
                 Reopen PRESENT.exe
               </button>
@@ -473,7 +534,7 @@ export function GameViewport({ mode }: GameViewportProps) {
       {mode === 'present' && (
         <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex flex-col items-center gap-2 px-3">
           {reopenError && (
-            <div className="pointer-events-auto rounded-full border border-danger/40 bg-white/95 px-4 py-1 text-[11px] text-danger shadow-sm">
+            <div className="pointer-events-auto rounded-full border border-danger/40 bg-white/95 px-4 py-1 text-[11px] text-danger shadow-sm fragments:bg-surface-strong">
               {reopenError}
             </div>
           )}
@@ -483,7 +544,7 @@ export function GameViewport({ mode }: GameViewportProps) {
               type="button"
               onClick={handleReplayClick}
               title="Reset Level (R)"
-              className="flex h-7 w-7 items-center justify-center rounded-full border border-line-strong bg-white text-xs font-bold text-ink transition hover:bg-slate-50 active:scale-95"
+              className="flex h-7 w-7 items-center justify-center rounded-full border border-line-strong bg-white text-xs font-bold text-ink transition hover:bg-slate-50 active:scale-95 fragments:bg-surface fragments:hover:bg-base-alt"
             >
               ↺
             </button>
@@ -492,7 +553,7 @@ export function GameViewport({ mode }: GameViewportProps) {
               onClick={() => setMutedState(toggleMute())}
               aria-label={muted ? 'Unmute audio' : 'Mute audio'}
               title={muted ? 'Unmute audio' : 'Mute audio'}
-              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-line-strong bg-white text-ink transition hover:bg-slate-50 active:scale-95"
+              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-line-strong bg-white text-ink transition hover:bg-slate-50 active:scale-95 fragments:bg-surface fragments:hover:bg-base-alt"
             >
               {muted ? (
                 <svg viewBox="0 0 16 16" fill="currentColor" className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true">
@@ -557,7 +618,11 @@ export function GameViewport({ mode }: GameViewportProps) {
                       type="button"
                       onClick={() => handleReopenMode(missingMode)}
                       className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-white transition hover:opacity-90 ${
-                        missingMode === 'past' ? 'bg-past' : futureDotClass
+                        missingMode === 'past'
+                          ? 'bg-past fragments:text-base-alt'
+                          : futureCursed
+                            ? futureDotClass
+                            : `${futureDotClass} fragments:text-base-alt`
                       }`}
                     >
                       Reopen {missingMode}

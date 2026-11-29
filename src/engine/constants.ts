@@ -132,3 +132,73 @@ export function getWindowPalette(level: LevelConfig | null | undefined, mode: Ti
   if (mode === 'future' && isWindowCursed(level, 'future')) return CURSED_FUTURE_PALETTE;
   return PALETTES[mode];
 }
+
+/** Opt-in "Fragments of Memory" palettes; PALETTES above stays the Classic default. */
+export const FRAGMENTS_PALETTES: Record<TimelineMode, TimelinePalette> = {
+  past: {
+    label: PALETTES.past.label,
+    bg: '#4d3d37',
+    bgSecondary: '#705345',
+    gridMinor: 'transparent',
+    gridMajor: 'transparent',
+    accent: '#f2ba83',
+    accentBright: '#ffe3bf',
+    accentMuted: 'rgba(242, 186, 131, 0.33)',
+    platformFill: '#655143',
+    platformInner: 'rgba(34, 27, 27, 0.2)',
+    platformStroke: '#ffd5a3',
+    bridgeFill: '#705442',
+    bridgeStroke: '#ffdaac',
+    laserCore: '#fff8ef',
+    laserGlow: 'rgba(255, 61, 45, 0.72)',
+    borderGlow: '#eeb57a',
+  },
+  present: {
+    label: PALETTES.present.label,
+    bg: '#323640',
+    bgSecondary: '#59555a',
+    gridMinor: 'transparent',
+    gridMajor: 'transparent',
+    accent: '#f3d7af',
+    accentBright: '#fff0d5',
+    accentMuted: 'rgba(243, 215, 175, 0.26)',
+    platformFill: '#5a4f4b',
+    platformInner: 'rgba(30, 28, 32, 0.2)',
+    platformStroke: '#ffe5bc',
+    bridgeFill: '#69574d',
+    bridgeStroke: '#ffe7c9',
+    laserCore: '#fff8ef',
+    laserGlow: 'rgba(255, 61, 45, 0.72)',
+    borderGlow: '#dbcdc0',
+  },
+  future: {
+    label: PALETTES.future.label,
+    bg: '#344354',
+    bgSecondary: '#566d87',
+    gridMinor: 'transparent',
+    gridMajor: 'transparent',
+    accent: '#b3d4f5',
+    accentBright: '#ecf7ff',
+    accentMuted: 'rgba(179, 212, 245, 0.35)',
+    platformFill: '#4e5a6a',
+    platformInner: 'rgba(25, 36, 49, 0.22)',
+    platformStroke: '#dceeff',
+    bridgeFill: '#526279',
+    bridgeStroke: '#d7ebff',
+    laserCore: '#fff8ef',
+    laserGlow: 'rgba(255, 61, 45, 0.72)',
+    borderGlow: '#a5c8f5',
+  },
+};
+
+/**
+ * Fragments palette for a timeline window. A cursed FUTURE lens keeps the Classic
+ * CURSED_FUTURE_PALETTE so its pink warning chrome reads the same in both themes.
+ */
+export function getFragmentsWindowPalette(
+  level: LevelConfig | null | undefined,
+  mode: TimelineMode
+): TimelinePalette {
+  if (mode === 'future' && isWindowCursed(level, 'future')) return CURSED_FUTURE_PALETTE;
+  return FRAGMENTS_PALETTES[mode];
+}
