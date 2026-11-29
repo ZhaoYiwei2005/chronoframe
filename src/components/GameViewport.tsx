@@ -23,6 +23,7 @@ import {
   unlockAudio,
 } from '../engine';
 import {
+  SyncChannel,
   launchWindow,
   resizeWindowToLevel,
   startSync,
@@ -214,6 +215,21 @@ export function GameViewport({ mode }: GameViewportProps) {
       window.removeEventListener('keydown', onGesture, { capture: true });
       stopBgm();
       notifyPresentClosed();
+    };
+  }, [mode]);
+
+  // Close PAST and FUTURE windows automatically when PRESENT is closed
+  useEffect(() => {
+    if (isMockMode || mode === 'present') return;
+    const channel = new SyncChannel();
+    const unsubscribe = channel.subscribe((msg) => {
+      if (msg.type === 'WINDOW_CLOSED' && msg.mode === 'present') {
+        window.close();
+      }
+    });
+    return () => {
+      unsubscribe();
+      channel.close();
     };
   }, [mode]);
 
