@@ -28,7 +28,7 @@ function handleReopen(mode: TimelineMode, levelId: string) {
 
 Refreshing the Hub loses its local window handles, but safe named-window reacquisition also works before the first heartbeat or after a registry entry expires. P4 should maintain a read-only online-window registry through `SyncChannel` for status and to avoid unnecessary browser calls: subscribe to `WINDOW_BOUNDS` and `WINDOW_CLOSED`, and remove expired entries. Pass known modes as `activeModes`; their absence is not proof of physical closure. Do not call `startSync('present')` in the Hub, because that would claim the game's PRESENT identity. Named-window reuse is limited to browsing contexts the browser allows the launcher to target; independent sessions remain outside the MVP contract.
 
-Generated URLs preserve the current origin and pathname and include `mode` and `levelId`. On the first PRESENT launch, P4 reads `levelId` and passes it to P2 for initialization; the default level is `level-1`. PAST and FUTURE display a waiting state until the first snapshot instead of starting their own games.
+Generated URLs preserve the current origin and pathname and include `mode` and `levelId`. On the first PRESENT launch, P4 reads `levelId` and passes it to P2 for initialization; the default level is `level-0`, the tutorial using PRESENT and PAST with FUTURE disabled. Disabled modes are omitted from launch-all and rejected by individual launch calls for that level. Enabled lenses display a waiting state until the first snapshot instead of starting their own games.
 
 ## P4: GameViewport Lifecycle
 
@@ -69,6 +69,8 @@ useEffect(() => {
 
 `dispose()` stops the runtime's loop and listeners, then queues an ordered worker shutdown that stops its timer and drains a final empty input for lenses before closing. It is safe to call repeatedly and does not broadcast `WINDOW_CLOSED`, so React StrictMode's mount checks do not report a false window closure. The worker is terminated after acknowledgement, rather than before the queued key release can be sent. Actual `pagehide` instead requests an ordered, best-effort `WINDOW_CLOSED` after input release and stops the heartbeat before that message.
 
+Pass `StartSyncOptions.isInputEnabled(source)` to apply the current level's window policy. `GameViewport` resolves it with `isWindowEnabled(levelRef.current, source)`. Disabled windows remain connected for snapshots and later level changes, while their held keys and pending jump/restart edges are cleared. Re-enabling a lens requires a fresh key press.
+
 ### Worker Heartbeats and Recovery
 
 Every game runtime creates a module Worker. The Worker owns all `WINDOW_BOUNDS` transmissions and lens `INPUT_STATE` messages on one `BroadcastChannel`, preserving bounds/input/departure order. Its own 500ms timer broadcasts cached geometry with a fresh `aliveAt`, without waiting for the main thread. Main-thread movement/focus/resize sampling sends new geometry to the Worker. A worker heartbeat proves communication liveness, not fresh geometry or advancing physics while the main thread is stalled.
@@ -79,7 +81,7 @@ Worker creation failures throw and release partially created resources. Asynchro
 
 Workers can still be suspended with the page, so frozen/discarded pages or system sleep cannot guarantee continuous heartbeats. On recovery, bounds restore membership; the launcher preserves any existing window regardless of its timeout status. See [Chromium's freezing model](https://chromium.googlesource.com/chromium/src/+/main/third_party/blink/renderer/core/execution_context/PausingAndFreezing.md).
 
-`onWindowsChange` fires only when online membership changes and is suitable for a missing-window notice in React. Position updates do not trigger React state updates every frame; P2 reads `getWindows()` directly on each physics step. If PAST or FUTURE detects that PRESENT is missing, it should pause and prompt the user to reopen PRESENT rather than taking over authority.
+`onWindowsChange` fires only when online membership changes and is suitable for a missing-window notice in React. Position updates do not trigger React state updates every frame; P2 reads `getWindows()` directly on each physics step. A temporarily missing or stale PRESENT leaves lenses in a waiting/reopen state without transferring authority. On an explicit PRESENT `WINDOW_CLOSED` message, `GameViewport` asks PAST and FUTURE to close through `window.close()`; browser restrictions can prevent a manually opened tab from closing.
 
 ### P4 Loop and Availability Coordination
 

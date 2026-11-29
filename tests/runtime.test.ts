@@ -318,6 +318,104 @@ describe('sync runtime', { concurrency: false }, () => {
     assert.deepEqual(handle.getInput(), input());
   });
 
+  for (const update of ['received input', 'input read', 'level change'] as const) {
+    test(`disabled FUTURE clears held movement and pending actions on ${update}`, () => {
+      let futureEnabled = true;
+      const handle = start('present', {
+        isInputEnabled: source => source !== 'future' || futureEnabled,
+        onLoadLevel: levelId => { futureEnabled = levelId !== 'level-0'; },
+      });
+      online('future');
+      remoteInput('future', { right: true, jump: true, restart: true });
+      remoteInput('future', { right: true });
+
+      if (update === 'level change') {
+        transport.receive({ type: 'LOAD_LEVEL', levelId: 'level-0' });
+      } else {
+        futureEnabled = false;
+        if (update === 'received input') remoteInput('future', { left: true, jump: true, restart: true });
+        else assert.deepEqual(handle.getInput(), input());
+      }
+
+      assert.ok(handle.getWindows().future, 'disabled input must not remove reusable window membership');
+      futureEnabled = true;
+      assert.deepEqual(handle.getInput(), input(), 'old held state and released action edges cannot revive');
+      remoteInput('future', { left: true, jump: true, restart: true });
+      assert.deepEqual(handle.getInput(), input({ left: true, jump: true, restart: true }));
+    });
+  }
+
+  test('a disabled lens clears its keyboard on snapshot changes and forwards only empty input', () => {
+    let futureEnabled = true;
+    const received: string[] = [];
+    const handle = start('future', {
+      isInputEnabled: () => futureEnabled,
+      onSnapshot: state => {
+        received.push(state.levelId);
+        futureEnabled = state.levelId !== 'level-0';
+      },
+    });
+    online('present');
+    browser.key('keydown', 'KeyD');
+    browser.key('keydown', 'Space');
+    browser.key('keydown', 'KeyR');
+    const beforeDisable = transport.ofType('INPUT_STATE').length;
+
+    transport.receive({ type: 'WORLD_SNAPSHOT', payload: { ...snapshot(), levelId: 'level-0' } });
+    browser.key('keydown', 'KeyA');
+    browser.key('keydown', 'Space');
+    browser.key('keydown', 'KeyR');
+    assert.deepEqual(handle.getInput(), input());
+    const disabledMessages = transport.ofType('INPUT_STATE').slice(beforeDisable);
+    assert.ok(disabledMessages.length > 0, 'disabling a held lens must release its remote input');
+    for (const message of disabledMessages) assert.deepEqual(message.payload, input());
+    assert.ok(handle.getWindows().present);
+    assert.ok(handle.getWindows().future);
+
+    transport.receive({ type: 'WORLD_SNAPSHOT', payload: { ...snapshot(), levelId: 'level-1' } });
+    assert.deepEqual(received, ['level-0', 'level-1'], 'disabled lenses must keep receiving snapshots');
+    browser.key('keyup', 'Space');
+    const repeat = new Event('keydown', { cancelable: true });
+    Object.assign(repeat, { code: 'KeyD', repeat: true });
+    browser.window.dispatchEvent(repeat);
+    assert.deepEqual(handle.getInput(), input(), 'old key releases and repeats must not restore held keys');
+
+    browser.key('keyup', 'KeyD');
+    browser.key('keydown', 'KeyD');
+    browser.key('keydown', 'Space');
+    browser.key('keydown', 'KeyR');
+    assert.deepEqual(handle.getInput(), input({ right: true, jump: true, restart: true }));
+    assert.deepEqual(transport.ofType('INPUT_STATE').at(-1)?.payload, input({ right: true, jump: true, restart: true }));
+  });
+
+  for (const update of ['frame', 'heartbeat'] as const) {
+    test(`a disabled local lens clears held keys during ${update} housekeeping`, () => {
+      let enabled = true;
+      start('future', { isInputEnabled: () => enabled });
+      browser.key('keydown', 'KeyD');
+      enabled = false;
+      if (update === 'frame') browser.frameAt(16);
+      else browser.advanceTo(500);
+      assert.deepEqual(transport.ofType('INPUT_STATE').at(-1)?.payload, input());
+
+      enabled = true;
+      browser.key('keydown', 'Space');
+      assert.deepEqual(transport.ofType('INPUT_STATE').at(-1)?.payload, input({ jump: true }));
+    });
+  }
+
+  test('a disabled peer focus update preserves active peer input and membership', () => {
+    const handle = start('present', { isInputEnabled: source => source !== 'future' });
+    online('past');
+    remoteInput('past', { left: true, jump: true });
+    remoteInput('past', { left: true });
+    online('future', { focusedAt: 200 });
+    assert.ok(handle.getWindows().future);
+    assert.deepEqual(handle.getInput(), input({ left: true, jump: true }));
+    remoteInput('future', { right: true, restart: true });
+    assert.deepEqual(handle.getInput(), input({ left: true }));
+  });
+
   test('held action state persists across reads but a released action latch does not repeat', () => {
     const handle = start();
     browser.key('keydown', 'KeyR');

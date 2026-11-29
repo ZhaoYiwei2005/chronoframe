@@ -37,6 +37,7 @@ export type TutorialTrigger =
   | 'BRIDGE_CRUMBLED'
   | 'PAST_OVER_PIT'
   | 'PAST_OVER_DOCK'
+  | 'BOARDING_PAUSE'
   | 'ON_MOVING_PLATFORM'
   | 'FUTURE_OVER_LASERS'
   | 'LOCKED_OUTSIDE'
@@ -99,6 +100,12 @@ export interface MovingPlatformConfig {
   departAt?: number;
   /** Travel speed in px/s for 'oneway' platforms (falls back to period if omitted). */
   speed?: number;
+  /** Pause the world clock until Echo boards this platform in the specified timeline. */
+  waitForBoardingIn?: TimelineMode;
+  /** World time at which boarding pauses the clock; defaults to zero. */
+  pauseForBoardingAtSec?: number;
+  /** Continuous supported time required before departure, measured in physics seconds. */
+  boardingDelaySec?: number;
 }
 
 export interface QuantumZoneConfig {

@@ -28,6 +28,8 @@ export interface PhysicsTransientState {
   hasSeenBridgeCrumble: boolean;
   hasCrossedPit: boolean;
   ridingPlatform: boolean;
+  boardingClockStarted: boolean;
+  boardingHoldElapsedSec: number;
   justRespawned: boolean;
   reachedMidPad: boolean;
 }
@@ -42,6 +44,8 @@ export function createPhysicsState(): PhysicsTransientState {
     hasSeenBridgeCrumble: false,
     hasCrossedPit: false,
     ridingPlatform: false,
+    boardingClockStarted: false,
+    boardingHoldElapsedSec: 0,
     justRespawned: false,
     reachedMidPad: false,
   };
@@ -122,6 +126,9 @@ export function createInitialSnapshot(
   rng: () => number = Math.random
 ): WorldSnapshot {
   const startTut = level.tutorialSteps?.find((s) => s.trigger === 'START') ?? level.tutorialSteps?.[0];
+  const hasBoardingPreview = level.movingPlatforms?.some(platform =>
+    platform.waitForBoardingIn && (platform.pauseForBoardingAtSec ?? 0) > 0
+  );
   return {
     levelId: level.id,
     worldTime: 0,
@@ -135,7 +142,7 @@ export function createInitialSnapshot(
       dead: false,
     },
     eventLog: [],
-    activeTutorialId: startTut ? startTut.id : null,
+    activeTutorialId: !hasBoardingPreview && startTut ? startTut.id : null,
     levelCleared: false,
     worldAnchor: { ...worldAnchor },
     laserSequence: generateLaserSequence(level, rng),
@@ -216,6 +223,8 @@ function resetTransientState(
   }
   state.hasCrossedPit = false;
   state.ridingPlatform = false;
+  state.boardingClockStarted = false;
+  state.boardingHoldElapsedSec = 0;
   state.justRespawned = options.justRespawned;
   state.reachedMidPad = false;
 }
@@ -256,6 +265,14 @@ function resolveActiveTutorialId(
 
   if (snapshot.levelCleared && byTrigger.has('LEVEL_COMPLETE')) {
     return byTrigger.get('LEVEL_COMPLETE')!;
+  }
+
+  const boardingPlatform = level.movingPlatforms?.find(platform => platform.waitForBoardingIn);
+  if (boardingPlatform && !state.boardingClockStarted) {
+    if (snapshot.worldTime < (boardingPlatform.pauseForBoardingAtSec ?? 0)) return null;
+    if (state.boardingHoldElapsedSec > 0 && byTrigger.has('BOARDING_PAUSE')) {
+      return byTrigger.get('BOARDING_PAUSE')!;
+    }
   }
 
   if ((level.quantumZones?.length ?? 0) > 0) {
@@ -334,13 +351,19 @@ function resolveActiveTutorialId(
     return byTrigger.get('CROSSED_PIT')!;
   }
 
-  if (state.ridingPlatform && byTrigger.has('ON_MOVING_PLATFORM')) {
+  const rideInstructionActive = boardingPlatform ? state.boardingClockStarted : state.ridingPlatform;
+  if (rideInstructionActive && byTrigger.has('ON_MOVING_PLATFORM')) {
     return byTrigger.get('ON_MOVING_PLATFORM')!;
   }
 
   const firstMover = level.movingPlatforms?.[0];
   const pastOverDock = firstMover
-    ? isTimelineOverRect(
+    ? firstMover.waitForBoardingIn
+      ? ownerAtWorldPoint(
+          firstMover.x1 + firstMover.w / 2, firstMover.y1 + 2,
+          snapshot.worldAnchor, windows, resolveTimelineAt
+        ) === firstMover.waitForBoardingIn
+      : isTimelineOverRect(
         'past',
         { x: firstMover.x1, y: firstMover.y1, w: firstMover.w, h: firstMover.h },
         snapshot.worldAnchor,
@@ -674,7 +697,13 @@ function stepFixedTick(
     };
   }
 
-  const nextWorldTime = snapshot.worldTime + dt;
+  // Preview departure before pausing the world; Echo's movement still uses the full physics step.
+  const boardingPlatform = level.movingPlatforms?.find(platform => platform.waitForBoardingIn);
+  const pauseAt = Math.max(0, boardingPlatform?.pauseForBoardingAtSec ?? 0);
+  const waitingForBoarding = !!boardingPlatform && !state.boardingClockStarted;
+  const nextWorldTime = waitingForBoarding
+    ? Math.max(snapshot.worldTime, Math.min(snapshot.worldTime + dt, pauseAt))
+    : snapshot.worldTime + dt;
   let eventLog = snapshot.eventLog.slice();
 
   // Handle death respawn countdown
@@ -839,6 +868,7 @@ function stepFixedTick(
   let nextY = baseY + echo.vy * dt;
   let grounded = false;
   let onMovingPlatform = false;
+  let onBoardingPlatform = false;
 
   const ySolids: Rect[] = [
     ...level.platforms,
@@ -921,16 +951,29 @@ function stepFixedTick(
           });
         }
       }
-    } else if (useMover && moverTopY !== null) {
-      nextY = moverTopY - ECHO_HEIGHT;
+    } else if (useMover && moverSupport) {
+      nextY = moverSupport.topY - ECHO_HEIGHT;
       echo.vy = 0;
       grounded = true;
       onMovingPlatform = true;
+      onBoardingPlatform = level.movingPlatforms?.[moverSupport.index] === boardingPlatform
+        && moverSupport.owner === boardingPlatform?.waitForBoardingIn;
     }
   }
 
   echo.y = nextY;
   echo.grounded = grounded;
+
+  if (waitingForBoarding) {
+    if (snapshot.worldTime >= pauseAt && onBoardingPlatform) {
+      const delay = Math.max(0, boardingPlatform!.boardingDelaySec ?? 0);
+      state.boardingHoldElapsedSec = Math.min(delay, state.boardingHoldElapsedSec + dt);
+      if (state.boardingHoldElapsedSec + 1e-9 >= delay) state.boardingClockStarted = true;
+    } else {
+      // Preview support does not count; losing support during the hold starts its delay over.
+      state.boardingHoldElapsedSec = 0;
+    }
+  }
 
   const echoRect: Rect = { x: echo.x, y: echo.y, w: ECHO_WIDTH, h: ECHO_HEIGHT };
 

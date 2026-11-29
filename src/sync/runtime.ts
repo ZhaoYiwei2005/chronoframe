@@ -22,6 +22,8 @@ export interface StartSyncOptions {
   onLoadLevel?: (levelId: string) => void;
   onResetLevel?: () => void;
   onWindowsChange?: (windows: Partial<Record<TimelineMode, WindowBounds>>) => void;
+  /** Disabled windows stay connected, but their held inputs and action edges are discarded. */
+  isInputEnabled?: (source: TimelineMode) => boolean;
   staleTimeoutMs?: number;
   heartbeatIntervalMs?: number;
   createTransport?: () => SyncTransport;
@@ -104,8 +106,28 @@ export function startSync(mode: TimelineMode, options: StartSyncOptions = {}): S
   }
   const getMissingModes = () => MODES.filter(peer => !windows[peer]);
   const notifyWindows = () => options.onWindowsChange?.(getWindows());
+  const isInputEnabled = (source: TimelineMode) => options.isInputEnabled?.(source) !== false;
+
+  function discardInput(source: TimelineMode) {
+    inputBySource.delete(source);
+    pendingEdges.delete(source);
+  }
+
+  function clearDisabledInput() {
+    if (disposed) return;
+    for (const source of MODES) {
+      if (isInputEnabled(source)) continue;
+      discardInput(source);
+      // Forget physical keys too: re-enabling a lens must require a fresh key press.
+      if (source === mode) keyboard?.clear();
+    }
+  }
 
   function setInput(source: TimelineMode, next: InputState) {
+    if (!isInputEnabled(source)) {
+      discardInput(source);
+      return;
+    }
     const previous = inputBySource.get(source) ?? EMPTY_INPUT;
     const pending = pendingEdges.get(source) ?? { jump: false, restart: false };
     pending.jump ||= next.jump && !previous.jump;
@@ -115,6 +137,7 @@ export function startSync(mode: TimelineMode, options: StartSyncOptions = {}): S
   }
 
   function peekInput(): InputState {
+    clearDisabledInput();
     const input = mergeInputStates(inputBySource.values());
     for (const pending of pendingEdges.values()) {
       input.jump ||= pending.jump;
@@ -129,6 +152,12 @@ export function startSync(mode: TimelineMode, options: StartSyncOptions = {}): S
 
   function onKeyboardChange(input: InputState) {
     if (disposed) return;
+    if (!isInputEnabled(mode) && !isInputStateEqual(input, EMPTY_INPUT)) {
+      discardInput(mode);
+      // clear() emits the empty state below, without forwarding the disabled key press.
+      keyboard?.clear();
+      return;
+    }
     setInput(mode, input);
     if (mode !== 'present') {
       // Keep initial bounds, input, and departure ordered on the worker's channel.
@@ -177,6 +206,7 @@ export function startSync(mode: TimelineMode, options: StartSyncOptions = {}): S
     if (mode === 'present') { lastSnapshot = null; lastSnapshotAt = null; }
     if (message.type === 'LOAD_LEVEL') options.onLoadLevel?.(message.levelId);
     else options.onResetLevel?.();
+    clearDisabledInput();
   }
 
   function onMessage(message: SyncMessage) {
@@ -190,7 +220,7 @@ export function startSync(mode: TimelineMode, options: StartSyncOptions = {}): S
         const wasOnline = !!windows[peer];
         windows[peer] = { ...message.payload };
         lastSeenLocalAt.set(peer, getSyncTimestamp());
-        if (mode === 'present' && message.payload.focusedAt > prevPeerFocusedAt) {
+        if (mode === 'present' && isInputEnabled(peer) && message.payload.focusedAt > prevPeerFocusedAt) {
           if (!targetDocument.hasFocus()) clearLocalInput();
           for (const other of MODES) {
             if (other !== mode && other !== peer && inputBySource.has(other)) {
@@ -215,6 +245,7 @@ export function startSync(mode: TimelineMode, options: StartSyncOptions = {}): S
         if (mode !== 'present') {
           lastSnapshotAt = getSyncTimestamp();
           options.onSnapshot?.(structuredClone(message.payload));
+          clearDisabledInput();
         }
         break;
       case 'LOAD_LEVEL':
@@ -228,6 +259,7 @@ export function startSync(mode: TimelineMode, options: StartSyncOptions = {}): S
 
   function tick() {
     if (disposed) return;
+    clearDisabledInput();
     if (!targetDocument.hasFocus()) clearLocalInput();
     if (!targetDocument.hidden) sendBounds(false);
     if (!disposed) frameId = targetWindow.requestAnimationFrame(tick);
@@ -235,6 +267,7 @@ export function startSync(mode: TimelineMode, options: StartSyncOptions = {}): S
 
   function heartbeat() {
     if (disposed) return;
+    clearDisabledInput();
     if (!targetDocument.hasFocus()) clearLocalInput();
     const now = getSyncTimestamp();
     const delayed = now - lastHousekeepingAt > heartbeatIntervalMs + 16;

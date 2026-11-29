@@ -58,6 +58,13 @@ function focusWindow(target: Window): void {
   try { target.focus(); } catch { /* Focus may be denied without making the window unavailable. */ }
 }
 
+function getLaunchLevel(levelId?: string) {
+  if (!levelId) return undefined;
+  const level = getLevelById(levelId);
+  // Synthetic consumers such as the sync harness do not inherit a fallback level's restrictions.
+  return level.id === levelId ? level : undefined;
+}
+
 export function buildWindowUrl(mode: TimelineMode, levelId?: string): string {
   const url = new URL(window.location.origin);
   url.pathname = window.location.pathname;
@@ -68,11 +75,10 @@ export function buildWindowUrl(mode: TimelineMode, levelId?: string): string {
 
 function getWindowSize(mode: TimelineMode, levelId?: string): { width: number; height: number } {
   const fallback = WINDOW_SIZES[mode];
-  if (!levelId) return fallback;
-  const level = getLevelById(levelId);
+  const level = getLaunchLevel(levelId);
   return {
-    width: level.windows?.[mode]?.width ?? fallback.width,
-    height: level.windows?.[mode]?.height ?? fallback.height,
+    width: level?.windows?.[mode]?.width ?? fallback.width,
+    height: level?.windows?.[mode]?.height ?? fallback.height,
   };
 }
 
@@ -113,6 +119,8 @@ function computeWindowLayout(mode: TimelineMode, levelId?: string) {
 
 /** Call synchronously from a user click, including each individual retry. */
 export function launchWindow(mode: TimelineMode, levelId?: string, options?: LaunchOptions): boolean {
+  // Disabled modes cannot be opened, focused, or force-reloaded for this level.
+  if (!isWindowEnabled(getLaunchLevel(levelId), mode)) return false;
   let localRefs = windowRefs.get(window);
   if (!localRefs) { localRefs = {}; windowRefs.set(window, localRefs); }
   if (!options?.forceReload) {
@@ -154,7 +162,7 @@ export function launchWindow(mode: TimelineMode, levelId?: string, options?: Lau
 export function launchAllWindows(levelId: string, options?: LaunchOptions): LaunchResult {
   // Materialize once: activeModes can be a single-use generator.
   const launchOptions = { ...options, activeModes: new Set(options?.activeModes) };
-  const level = levelId ? getLevelById(levelId) : undefined;
+  const level = getLaunchLevel(levelId);
   const result: LaunchResult = { opened: [], blocked: [] };
   for (const mode of LAUNCH_ORDER) {
     if (level && !isWindowEnabled(level, mode)) continue;
