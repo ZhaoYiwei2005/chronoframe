@@ -6,6 +6,7 @@
 
 import {
   getTimelineOffset,
+  isWindowCursed,
   isWindowEnabled,
   LevelConfig,
   Rect,
@@ -500,6 +501,45 @@ function findSupportingMovingPlatform(
   return best;
 }
 
+/** Inset (px) from Echo's edges when sampling for a cursed lens, so grazing a corner is forgiven. */
+const CURSED_LENS_INSET = 3;
+
+/**
+ * Cursed lens rule: Echo dies the moment any part of their body is owned by a cursed timeline
+ * window (e.g. the pink FUTURE in Level 4). Ownership goes through the normal overlap resolver,
+ * so a window that is not on top at that point does not count.
+ */
+export function isEchoInCursedLens(
+  level: LevelConfig,
+  echo: WorldSnapshot['echo'],
+  worldAnchor: { x: number; y: number },
+  effectiveWindows: Partial<Record<TimelineMode, WindowBounds>>,
+  resolveTimeline: typeof resolveTimelineAt = resolveTimelineAt
+): boolean {
+  const cursedModes = (['past', 'future'] as const).filter(
+    (mode) => effectiveWindows[mode] && isWindowCursed(level, mode)
+  );
+  if (cursedModes.length === 0) return false;
+
+  const xs = [
+    echo.x + CURSED_LENS_INSET,
+    echo.x + ECHO_WIDTH / 2,
+    echo.x + ECHO_WIDTH - CURSED_LENS_INSET,
+  ];
+  const ys = [
+    echo.y + CURSED_LENS_INSET,
+    echo.y + ECHO_HEIGHT / 2,
+    echo.y + ECHO_HEIGHT - CURSED_LENS_INSET,
+  ];
+  for (const sx of xs) {
+    for (const sy of ys) {
+      const owner = ownerAtWorldPoint(sx, sy, worldAnchor, effectiveWindows, resolveTimeline);
+      if ((cursedModes as readonly TimelineMode[]).includes(owner)) return true;
+    }
+  }
+  return false;
+}
+
 function checkHazardHit(
   level: LevelConfig,
   echo: WorldSnapshot['echo'],
@@ -510,6 +550,8 @@ function checkHazardHit(
   resolveTimeline: typeof resolveTimelineAt
 ): boolean {
   if (echo.y > level.worldHeight + 40) return true;
+
+  if (isEchoInCursedLens(level, echo, worldAnchor, effectiveWindows, resolveTimeline)) return true;
 
   for (const spike of level.spikes) {
     const spikeHitbox: Rect = {

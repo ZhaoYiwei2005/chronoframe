@@ -4,7 +4,7 @@
  * Harmonized with the light frosted-glass architectural theme (ui-design.mp4).
  */
 
-import { TimelineMode } from '../shared/types';
+import { isWindowCursed, LevelConfig, TimelineMode } from '../shared/types';
 
 export const ECHO_WIDTH = 26;
 export const ECHO_HEIGHT = 40;
@@ -104,3 +104,29 @@ export const PALETTES: Record<TimelineMode, TimelinePalette> = {
     borderGlow: '#8b5cf6',
   },
 };
+
+/** Pink palette for a cursed FUTURE lens (entering it kills Echo). */
+export const CURSED_FUTURE_PALETTE: TimelinePalette = {
+  label: 'FUTURE · CURSED',
+  bg: '#fbe7f1',
+  bgSecondary: '#f6d5e6',
+  gridMinor: 'rgba(219, 39, 119, 0.07)',
+  gridMajor: 'rgba(219, 39, 119, 0.16)',
+  accent: '#db2777',
+  accentBright: '#fce7f3',
+  accentMuted: 'rgba(219, 39, 119, 0.26)',
+  platformFill: '#f0c9dd',
+  platformInner: 'rgba(190, 24, 93, 0.08)',
+  platformStroke: '#be185d',
+  bridgeFill: 'rgba(236, 72, 153, 0.28)',
+  bridgeStroke: '#db2777',
+  laserCore: '#fdf2f8',
+  laserGlow: 'rgba(236, 72, 153, 0.62)',
+  borderGlow: '#ec4899',
+};
+
+/** Palette for a timeline window, taking per-level overrides (cursed FUTURE) into account. */
+export function getWindowPalette(level: LevelConfig | null | undefined, mode: TimelineMode): TimelinePalette {
+  if (mode === 'future' && isWindowCursed(level, 'future')) return CURSED_FUTURE_PALETTE;
+  return PALETTES[mode];
+}

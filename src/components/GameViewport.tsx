@@ -6,7 +6,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getTimelineOffset, isWindowEnabled } from '../shared/types';
+import { getTimelineOffset, isWindowCursed, isWindowEnabled } from '../shared/types';
 import type { LevelConfig, TimelineMode } from '../shared/types';
 import type { InputState, WindowBounds, WorldSnapshot } from '../shared/protocol';
 import { LEVELS, getLevelById } from '../levels';
@@ -66,6 +66,13 @@ const MODE_META: Record<
     dotClass: 'bg-future',
     borderClass: 'border-future/35',
   },
+};
+
+const CURSED_FUTURE_META = {
+  title: 'FUTURE',
+  textClass: 'text-cursed',
+  dotClass: 'bg-cursed',
+  borderClass: 'border-cursed/35',
 };
 
 function formatOffsetBadge(seconds: number): string {
@@ -321,9 +328,11 @@ export function GameViewport({ mode }: GameViewportProps) {
     syncRef.current?.sendLoadLevel(nextLevel.id);
   }, [nextLevel]);
 
-  const meta = MODE_META[mode];
+  const futureCursed = isWindowCursed(currentLevel, 'future');
+  const meta = mode === 'future' && futureCursed ? CURSED_FUTURE_META : MODE_META[mode];
   const pastEnabled = isWindowEnabled(currentLevel, 'past');
   const futureEnabled = isWindowEnabled(currentLevel, 'future');
+  const futureDotClass = futureCursed ? 'bg-cursed' : 'bg-future';
   const modeEnabled = isWindowEnabled(currentLevel, mode);
   const pastOffset = getTimelineOffset(currentLevel, 'past');
   const presentOffset = getTimelineOffset(currentLevel, 'present');
@@ -468,7 +477,7 @@ export function GameViewport({ mode }: GameViewportProps) {
             <div className="flex items-center gap-1.5">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  !futureEnabled || missingModes.includes('future') ? 'bg-slate-300' : 'bg-future'
+                  !futureEnabled || missingModes.includes('future') ? 'bg-slate-300' : futureDotClass
                 }`}
               />
               <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
@@ -489,7 +498,7 @@ export function GameViewport({ mode }: GameViewportProps) {
                       type="button"
                       onClick={() => handleReopenMode(missingMode)}
                       className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-white transition hover:opacity-90 ${
-                        missingMode === 'past' ? 'bg-past' : 'bg-future'
+                        missingMode === 'past' ? 'bg-past' : futureDotClass
                       }`}
                     >
                       Reopen {missingMode}
