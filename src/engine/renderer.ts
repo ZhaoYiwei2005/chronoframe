@@ -1531,14 +1531,17 @@ function drawSwitches(
   for (const sw of level.switches ?? []) {
     const color = sw.color ?? ink.mechanismNeutral;
     const hit = snapshot.eventLog.some((e) => e.type === 'SWITCH_HIT' && e.entityId === sw.id);
-    // Rod up to the underside of the floor above (jump switches)
+    // Rod up to the underside of the nearest floor above (jump switches hang from it)
     const cx = sw.x + sw.w / 2;
-    let top = sw.y - 70;
+    let top = -Infinity;
     for (const p of level.platforms) {
       if (p.x <= cx && cx <= p.x + p.w && p.y + p.h <= sw.y) top = Math.max(top, p.y + p.h);
     }
+    if (!Number.isFinite(top)) top = sw.y - 70;
     const painted = paintArt(ctx, art, false, (skin) => skin.drawSwitch?.(ctx, sw, sw.kind, hit, color, top) ?? false);
     if (!painted && sw.kind === 'jump') {
+      ctx.fillStyle = ink.mechanismNeutral;
+      ctx.fillRect(cx - 6, top, 12, 3);
       ctx.strokeStyle = ink.mechanismNeutral;
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -1683,24 +1686,82 @@ function drawCheckpoint(
   // Flag sits in the checkpoint's touch area (it only saves when Echo touches it)
   const px = cp.x + 6;
   const baseY = cp.y + cp.h;
+  const poleTop = baseY - 38;
+  const t = snapshot.worldTime;
   ctx.save();
-  ctx.strokeStyle = ink.mechanismNeutral;
-  ctx.lineWidth = 2;
+
+  // Footing
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
   ctx.beginPath();
-  ctx.moveTo(px, baseY);
-  ctx.lineTo(px, baseY - 34);
-  ctx.stroke();
-  ctx.fillStyle = reached ? '#16a34a' : ink.checkpointIdle;
-  ctx.beginPath();
-  ctx.moveTo(px, baseY - 34);
-  ctx.lineTo(px + 18, baseY - 28);
-  ctx.lineTo(px, baseY - 22);
-  ctx.closePath();
+  ctx.ellipse(px, baseY, 6, 1.8, 0, 0, Math.PI * 2);
   ctx.fill();
+  ctx.fillStyle = '#475569';
+  ctx.fillRect(px - 3.5, baseY - 3, 7, 3);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+  ctx.fillRect(px - 3.5, baseY - 3, 7, 0.8);
+
+  // Round pole: dark left, lit right
+  const pole = ctx.createLinearGradient(px - 1.5, 0, px + 1.5, 0);
+  pole.addColorStop(0, '#475569');
+  pole.addColorStop(0.6, '#e2e8f0');
+  pole.addColorStop(1, '#94a3b8');
+  ctx.fillStyle = pole;
+  ctx.fillRect(px - 1.5, poleTop, 3, baseY - 3 - poleTop);
+
+  // Waving cloth: vertical strips, each shaded by how it faces the light
+  const base = reached ? [34, 197, 94] : [148, 163, 184];
+  const cols = 12;
+  const flagW = 22;
+  const flagH = 13;
+  const left = px + 1.5;
+  const wave = (j: number) => t * 5.5 - j * 0.65;
+  const pts: Array<{ x: number; top: number }> = [];
+  let xAcc = left;
+  for (let j = 0; j <= cols; j++) {
+    const u = j / cols;
+    const off = Math.sin(wave(j)) * 2.2 * u;
+    pts.push({ x: xAcc, top: poleTop + 2 + off });
+    xAcc += (flagW / cols) * (0.82 + 0.18 * Math.cos(wave(j)));
+  }
+  for (let j = 0; j < cols; j++) {
+    const a = pts[j];
+    const b = pts[j + 1];
+    const light = 0.72 + 0.28 * Math.cos(wave(j + 0.5) + 0.6);
+    const [r, g, bl] = base.map((c) => Math.round(Math.min(255, c * light + (light > 0.95 ? 18 : 0))));
+    ctx.fillStyle = `rgb(${r}, ${g}, ${bl})`;
+    const droopA = flagH - 1.2 * (j / cols);
+    const droopB = flagH - 1.2 * ((j + 1) / cols);
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.top);
+    ctx.lineTo(b.x + 0.3, b.top);
+    ctx.lineTo(b.x + 0.3, b.top + droopB);
+    ctx.lineTo(a.x, a.top + droopA);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Seam along the pole and a small emblem
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+  ctx.fillRect(left, pts[0].top, 1.2, flagH);
+  const mid = pts[Math.floor(cols / 2)];
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.beginPath();
+  ctx.arc(mid.x, mid.top + flagH / 2, 2.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Gold finial
+  const fin = ctx.createRadialGradient(px + 0.8, poleTop - 2.6, 0.3, px, poleTop - 2, 2.6);
+  fin.addColorStop(0, '#fff7d6');
+  fin.addColorStop(0.5, '#eab308');
+  fin.addColorStop(1, '#854d0e');
+  ctx.fillStyle = fin;
+  ctx.beginPath();
+  ctx.arc(px, poleTop - 2, 2.6, 0, Math.PI * 2);
+  ctx.fill();
+
   ctx.font = `bold 9px ${MONO_FONT}`;
   ctx.textAlign = 'left';
   ctx.fillStyle = reached ? ink.checkpointReachedText : ink.checkpointIdleText;
-  ctx.fillText('SAVE', px + 22, baseY - 26);
+  ctx.fillText('SAVE', px + flagW + 6, poleTop + 9);
   ctx.restore();
 }
 
